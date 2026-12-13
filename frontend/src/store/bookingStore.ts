@@ -8,6 +8,13 @@ export interface BookingShowtime {
   hallName: string;
   startAt: string;
   basePrice?: number;
+  /** Movie facts shown in the booking header; optional so older saved bookings still load. */
+  ageRating?: string | null;
+  posterUrl?: string | null;
+  durationMinutes?: number;
+  genreLabel?: string | null;
+  /** Screening format/audio of the showtime, e.g. "2D phụ đề". */
+  language?: string | null;
 }
 
 export interface SelectedSeat {

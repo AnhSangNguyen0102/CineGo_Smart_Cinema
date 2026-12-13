@@ -119,12 +119,12 @@ describe('SeatSelectionPage - Hold Lifecycle & Bug Fix', () => {
 
     // Wait for seat map to load
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Seat A1/i })).toBeDefined();
+      expect(screen.getByRole('button', { name: /Ghế A1/i })).toBeDefined();
     });
 
     // Select seat A1 and A2
-    const seatA1 = screen.getByRole('button', { name: /Seat A1/i });
-    const seatA2 = screen.getByRole('button', { name: /Seat A2/i });
+    const seatA1 = screen.getByRole('button', { name: /Ghế A1/i });
+    const seatA2 = screen.getByRole('button', { name: /Ghế A2/i });
     fireEvent.click(seatA1);
     fireEvent.click(seatA2);
 
@@ -208,11 +208,11 @@ describe('SeatSelectionPage - Hold Lifecycle & Bug Fix', () => {
 
     // 1. Wait for seat map to load
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Seat A1/i })).toBeDefined();
+      expect(screen.getByRole('button', { name: /Ghế A1/i })).toBeDefined();
     });
 
     // 2. Select seat A1 (seat price 85000 in mockSeatMap)
-    const seatA1 = screen.getByRole('button', { name: /Seat A1/i });
+    const seatA1 = screen.getByRole('button', { name: /Ghế A1/i });
     fireEvent.click(seatA1);
 
     // 3. Click Proceed / Tiếp tục
@@ -221,7 +221,7 @@ describe('SeatSelectionPage - Hold Lifecycle & Bug Fix', () => {
 
     // 4. Verify arrival at CheckoutPage
     await waitFor(() => {
-      expect(screen.getByText(/Xác nhận đơn đặt vé/i)).toBeDefined();
+      expect(screen.getByText(/Tóm tắt đơn hàng/i)).toBeDefined();
     });
 
     // 5. Verify holdIds is NOT empty in store
@@ -234,8 +234,8 @@ describe('SeatSelectionPage - Hold Lifecycle & Bug Fix', () => {
     expect(storeState.selectedSeats[0].price).toBe(85000);
     expect(screen.getAllByText('85.000 ₫').length).toBeGreaterThan(0);
 
-    // 7. Verify "Xác nhận đơn hàng" button is ENABLED
-    const confirmBtn = screen.getByRole('button', { name: /Xác nhận đơn hàng/i }) as HTMLButtonElement;
+    // 7. Verify the checkout button is ENABLED
+    const confirmBtn = screen.getByRole('button', { name: /Xác nhận thanh toán/i }) as HTMLButtonElement;
     expect(confirmBtn.disabled).toBe(false);
     expect(screen.queryByTestId('confirm-disabled-reason')).toBeNull();
 

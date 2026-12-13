@@ -1,12 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { MapPin, Ticket } from 'lucide-react';
-import { Movie } from '../../types/movie';
+import { Movie, formatLanguage } from '../../types/movie';
 import { useCinemas, useShowtimes } from '../../hooks/useMovies';
 import { useBookingStore } from '../../store/bookingStore';
 import { useCinemaStore } from '../../store/cinemaStore';
 import { releaseHold } from '../../api/booking';
-import { formatCurrencyVND } from '../../utils/formatters';
+import { formatCurrencyVND, formatHallName } from '../../utils/formatters';
 import {
   ShowtimeOption,
   formatDayChip,
@@ -26,7 +26,7 @@ interface ShowtimePickerProps {
 function getOptionCaption({ showtime, state }: ShowtimeOption): string {
   if (state === 'started') return 'Đã bắt đầu';
   if (state === 'sold_out') return 'Hết vé';
-  return `${showtime.hall_name} · còn ${showtime.available_seats} ghế`;
+  return `${formatHallName(showtime.hall_name)} · còn ${showtime.available_seats} ghế`;
 }
 
 export const ShowtimePicker: React.FC<ShowtimePickerProps> = ({ movie }) => {
@@ -83,9 +83,14 @@ export const ShowtimePicker: React.FC<ShowtimePickerProps> = ({ movie }) => {
       id: showtime.id,
       movieTitle: movie.title,
       cinemaName: selection.cinema.cinemaName,
-      hallName: showtime.hall_name,
+      hallName: formatHallName(showtime.hall_name),
       startAt: showtime.start_at,
       basePrice: Number(showtime.base_price),
+      ageRating: movie.ageRating,
+      posterUrl: movie.posterUrl,
+      durationMinutes: movie.durationMinutes,
+      genreLabel: movie.genreLabel,
+      language: showtime.language ? formatLanguage(showtime.language) : null,
     });
     navigate(`/showtimes/${showtime.id}/seats`);
   };
@@ -266,7 +271,7 @@ export const ShowtimePicker: React.FC<ShowtimePickerProps> = ({ movie }) => {
                       {selection.option.time} · {selection.cinema.cinemaName}
                     </p>
                     <p className="text-xs text-cinema-muted truncate">
-                      {formatDayHeading(activeDay.date)} · {selection.option.showtime.hall_name} ·{' '}
+                      {formatDayHeading(activeDay.date)} · {formatHallName(selection.option.showtime.hall_name)} ·{' '}
                       {formatCurrencyVND(selection.option.showtime.base_price)}
                     </p>
                   </>

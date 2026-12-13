@@ -1,3 +1,5 @@
+import { formatDayHeading, getCinemaDate } from './showtimes';
+
 /**
  * Format decimal or string price to Vietnamese Dong (VND).
  */
@@ -12,17 +14,11 @@ export function formatCurrencyVND(amount: number | string | null | undefined): s
 }
 
 /**
- * Format an ISO date string to readable localized date.
+ * Vietnamese weekday and day of an instant in cinema-local time, e.g. "Thứ bảy, 26/12".
  */
 export function formatDate(isoString: string): string {
   try {
-    const d = new Date(isoString);
-    return new Intl.DateTimeFormat('en-US', {
-      timeZone: 'Asia/Ho_Chi_Minh',
-      weekday: 'short',
-      month: 'short',
-      day: 'numeric',
-    }).format(d);
+    return formatDayHeading(getCinemaDate(isoString));
   } catch {
     return isoString;
   }
@@ -124,4 +120,9 @@ export function formatReleaseDay(isoDate: string | null | undefined): string | n
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(isoDate);
   if (!match) return null;
   return `${match[3]}/${match[2]}`;
+}
+
+/** Vietnamese hall name: the backend stores "Hall 1", the UI says "Phòng 1". */
+export function formatHallName(name: string): string {
+  return name.replace(/^hall\b\s*/i, 'Phòng ');
 }
