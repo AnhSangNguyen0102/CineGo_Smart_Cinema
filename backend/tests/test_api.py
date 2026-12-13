@@ -452,3 +452,53 @@ def test_tickets_endpoints_include_poster_url() -> None:
         assert detail_data["ticket_code"] == ticket_code
 
 
+
+
+def test_movie_list_supports_server_side_sort() -> None:
+    tag = uuid.uuid4().hex[:8]
+    with SessionLocal() as db:
+        db.add_all(
+            [
+                Movie(title=f"{tag} Bravo", duration_minutes=150, status="now_showing"),
+                Movie(title=f"{tag} Alpha", duration_minutes=90, status="now_showing"),
+                Movie(title=f"{tag} Charlie", duration_minutes=120, status="now_showing"),
+            ]
+        )
+        db.commit()
+
+    def titles(sort: str | None) -> list[str]:
+        params = {"q": tag, "page_size": 10}
+        if sort:
+            params["sort"] = sort
+        response = client.get("/api/v1/movies", params=params)
+        assert response.status_code == 200
+        return [item["title"].removeprefix(f"{tag} ") for item in response.json()["items"]]
+
+    with TestClient(app) as client:
+        assert titles(None) == ["Alpha", "Bravo", "Charlie"]
+        assert titles("-title") == ["Charlie", "Bravo", "Alpha"]
+        assert titles("duration") == ["Alpha", "Charlie", "Bravo"]
+        assert titles("-duration") == ["Bravo", "Charlie", "Alpha"]
+        assert client.get("/api/v1/movies", params={"sort": "bogus"}).status_code == 422
+
+
+def test_movie_out_includes_backdrop_release_date_and_score() -> None:
+    tag = uuid.uuid4().hex[:8]
+    with SessionLocal() as db:
+        db.add(
+            Movie(
+                title=f"{tag} Hero",
+                duration_minutes=120,
+                status="coming_soon",
+                backdrop_url="https://image.tmdb.org/t/p/w1280/b.jpg",
+                release_date=datetime(2026, 10, 24).date(),
+                vote_average=7.5,
+            )
+        )
+        db.commit()
+
+    with TestClient(app) as client:
+        item = client.get("/api/v1/movies", params={"q": tag}).json()["items"][0]
+    assert item["backdrop_url"] == "https://image.tmdb.org/t/p/w1280/b.jpg"
+    assert item["release_date"] == "2026-10-24"
+    assert item["vote_average"] == 7.5

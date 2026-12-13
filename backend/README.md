@@ -195,7 +195,10 @@ For an existing database, apply the additive TMDB schema migration:
 
 ```bash
 psql -d cinego -f db/migrations/001_tmdb_movie_cast.sql
+psql -d cinego -f db/migrations/002_movie_backdrop_release_rating.sql
 ```
+
+On Supabase, paste each file into the SQL Editor and run it instead. Migration `002` adds `movies.backdrop_url`, `movies.release_date` and `movies.vote_average`; the API selects these columns, so apply it **before** starting a backend version that includes them, or `/movies` answers 500.
 
 The original `movies.casts` text field is retained for existing API clients. The importer keeps it populated with the first ten cast names, while all available credited cast members and their character/order details are stored in `casts` and `movie_cast`.
 
@@ -209,7 +212,17 @@ Run the importer from the `backend` directory:
 python -m app.tmdb_import --pages 1 --language en-US --region US
 ```
 
-Each discover page has up to 20 results. The importer fetches movie details (runtime, genre, certification, and trailer) and the dedicated movie credits endpoint (cast and director). It stores the first TMDB genre in the single-valued `movies.genre` column, uses the movie's original language code, and sets new records to `coming_soon`; re-imports update provider metadata without overwriting an admin-managed status. Results without a positive runtime are reported and skipped because `movies.duration_minutes` is required.
+Each discover page has up to 20 results. The importer fetches movie details (runtime, genre, certification, trailer, widescreen backdrop, release date and audience score) and the dedicated movie credits endpoint (cast and director). It stores the first TMDB genre in the single-valued `movies.genre` column, uses the movie's original language code, and sets new records to `coming_soon`; re-imports update provider metadata without overwriting an admin-managed status. Results without a positive runtime are reported and skipped because `movies.duration_minutes` is required.
+
+The release date is the `--region`'s theatrical date when TMDB lists one, otherwise TMDB's primary release date. The score (`vote_average`, 0–10) stays empty until a movie has votes.
+
+To fill new fields for movies that are already in the database, re-fetch each of them by TMDB ID instead of discovering new ones:
+
+```bash
+python -m app.tmdb_import --refresh-existing --language en-US --region US
+```
+
+Movies added by an admin without a TMDB ID are left untouched, admin-managed statuses are kept, and a movie TMDB no longer returns is reported and skipped.
 
 `--pages` defaults to 1 and accepts values from 1 to 500. `--region` defaults to `US` and controls both TMDB's regional release filtering and certification lookup; pass `--region ""` to disable regional filtering. Imports are repeatable: movies and cast members are matched by their TMDB IDs.
 
@@ -336,6 +349,12 @@ python -m app.seed_demo
 
 # Xóa sạch dữ liệu demo cũ và tạo lại từ đầu
 python -m app.seed_demo --reset
+```
+
+Mặc định suất chiếu được tạo cho 7 ngày kể từ ngày mai (giờ Việt Nam). Dùng `--until` để tạo tới một ngày cụ thể (tối đa 90 ngày); chạy lại khi lịch sắp hết, script chỉ thêm những ngày còn thiếu:
+
+```bash
+python -m app.seed_demo --until 2026-12-31
 ```
 
 > **Lưu ý quan trọng**:

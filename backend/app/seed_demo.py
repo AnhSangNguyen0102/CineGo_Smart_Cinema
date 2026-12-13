@@ -2,7 +2,7 @@ import argparse
 import secrets
 import sys
 import uuid
-from datetime import datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -32,6 +32,11 @@ from app.models import (
 from app.security import hash_password, sign_ticket
 
 DEMO_PASSWORD = "Password123"
+
+# Showtimes are generated from tomorrow (Vietnam time) for this many days unless --until is given.
+DEFAULT_SHOWTIME_DAYS = 7
+# Upper bound for --until, so a typo cannot create years of showtimes.
+MAX_SHOWTIME_DAYS = 90
 
 DEMO_ACCOUNTS = [
     {
@@ -298,14 +303,26 @@ def reset_demo_data(db: Session) -> dict[str, int]:
     }
 
 
-def seed_demo(db: Session, reset: bool = False) -> dict[str, Any]:
+def seed_demo(db: Session, reset: bool = False, until: date | None = None) -> dict[str, Any]:
     """
     Idempotent demo seeder.
+
+    Showtimes cover every day from tomorrow (Vietnam time) through `until`, inclusive;
+    without `until`, the next DEFAULT_SHOWTIME_DAYS days.
     """
     now_utc = datetime.now(timezone.utc)
     vn_tz = ZoneInfo("Asia/Ho_Chi_Minh")
     now_vn = datetime.now(vn_tz)
     tomorrow_vn = (now_vn + timedelta(days=1)).date()
+    if until is None:
+        showtime_days = DEFAULT_SHOWTIME_DAYS
+    else:
+        showtime_days = (until - tomorrow_vn).days + 1
+        if not 1 <= showtime_days <= MAX_SHOWTIME_DAYS:
+            raise ValueError(
+                f"--until phải từ {tomorrow_vn.isoformat()} đến "
+                f"{(tomorrow_vn + timedelta(days=MAX_SHOWTIME_DAYS - 1)).isoformat()}"
+            )
 
     stats: dict[str, Any] = {
         "reset": reset,
@@ -474,7 +491,7 @@ def seed_demo(db: Session, reset: bool = False) -> dict[str, Any]:
     movie_count = len(now_showing_movies)
 
     for hall_idx, hall in enumerate(all_demo_halls):
-        for day_offset in range(7):
+        for day_offset in range(showtime_days):
             show_date = tomorrow_vn + timedelta(days=day_offset)
             for slot_idx, slot_time in enumerate(SLOT_TIMES):
                 dt_vn = datetime.combine(show_date, slot_time, tzinfo=vn_tz)
@@ -773,10 +790,10 @@ def print_report(stats: dict[str, Any]) -> None:
     print(sep + "\n")
 
 
-def run_seed(reset: bool = False) -> None:
+def run_seed(reset: bool = False, until: date | None = None) -> None:
     with SessionLocal() as db:
         try:
-            stats = seed_demo(db, reset=reset)
+            stats = seed_demo(db, reset=reset, until=until)
             db.commit()
             print_report(stats)
         except Exception as exc:
@@ -795,8 +812,17 @@ def main() -> None:
         action="store_true",
         help="Xóa đúng dữ liệu demo do script tạo trước khi tạo mới",
     )
+    parser.add_argument(
+        "--until",
+        type=date.fromisoformat,
+        metavar="YYYY-MM-DD",
+        help=(
+            "Tạo suất chiếu tới hết ngày này (giờ Việt Nam), ví dụ 2026-12-31; "
+            f"mặc định {DEFAULT_SHOWTIME_DAYS} ngày kể từ ngày mai"
+        ),
+    )
     args = parser.parse_args()
-    run_seed(reset=args.reset)
+    run_seed(reset=args.reset, until=args.until)
 
 
 if __name__ == "__main__":
