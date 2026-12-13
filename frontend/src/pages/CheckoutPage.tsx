@@ -556,7 +556,7 @@ export const CheckoutPage: React.FC = () => {
                                     disabled={qty === 0 || Boolean(confirmedOrder)}
                                     onClick={() => handleQuantityChange(item.id, -1)}
                                     className="w-7 h-7 rounded bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
-                                    aria-label="Decrease quantity"
+                                    aria-label="Giảm số lượng"
                                   >
                                     <Minus className="w-3.5 h-3.5" />
                                   </button>
@@ -568,7 +568,7 @@ export const CheckoutPage: React.FC = () => {
                                     disabled={qty >= 20 || Boolean(confirmedOrder)}
                                     onClick={() => handleQuantityChange(item.id, 1)}
                                     className="w-7 h-7 rounded bg-brand hover:bg-brand-600 text-white flex items-center justify-center transition-colors disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
-                                    aria-label="Increase quantity"
+                                    aria-label="Tăng số lượng"
                                   >
                                     <Plus className="w-3.5 h-3.5" />
                                   </button>

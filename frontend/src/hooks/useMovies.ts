@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import {
   getCinemas,
   getMovies,
@@ -20,6 +20,35 @@ export function useMovies(params: FetchMoviesParams = {}) {
     staleTime: 3 * 60 * 1000, // 3 minutes
     gcTime: 10 * 60 * 1000,
     retry: 1,
+  });
+}
+
+/**
+ * Catalog list with "load more": each page appends `pageSize` movies, ordered on the server.
+ */
+export function useInfiniteMovies(params: Omit<FetchMoviesParams, 'page'> = {}) {
+  return useInfiniteQuery({
+    queryKey: ['movies-infinite', params],
+    queryFn: ({ pageParam }) => getMovies({ ...params, page: pageParam }),
+    initialPageParam: 1,
+    getNextPageParam: (last) =>
+      last.page * last.pageSize < last.total ? last.page + 1 : undefined,
+    staleTime: 3 * 60 * 1000,
+    gcTime: 10 * 60 * 1000,
+    retry: 1,
+  });
+}
+
+/**
+ * Number of movies matching the filters, for tab badges. Fetches a single row.
+ */
+export function useMovieCount(params: Omit<FetchMoviesParams, 'page' | 'pageSize' | 'sort'>) {
+  return useQuery({
+    queryKey: ['movies-count', params],
+    queryFn: () => getMovies({ ...params, page: 1, pageSize: 1 }),
+    select: (res) => res.total,
+    placeholderData: keepPreviousData,
+    staleTime: 3 * 60 * 1000,
   });
 }
 

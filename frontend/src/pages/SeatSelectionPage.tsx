@@ -415,13 +415,13 @@ export const SeatSelectionPage: React.FC = () => {
               type="button"
               onClick={() => navigate(-1)}
               className="p-2 rounded-full bg-white/5 hover:bg-white/10 text-cinema-muted hover:text-white border border-white/10 transition-colors cursor-pointer"
-              aria-label="Back"
+              aria-label="Quay lại"
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
             <div>
               <span className="text-[11px] font-bold uppercase tracking-widest text-brand block">
-                Seat Selection
+                Chọn ghế
               </span>
               <h1 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight truncate">
                 {showtime?.movieTitle || 'Chọn ghế xem phim'}

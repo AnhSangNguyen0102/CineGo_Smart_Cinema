@@ -102,11 +102,11 @@ describe('groupShowtimesByDay', () => {
 
 describe('day labels', () => {
   it('labels today and other days by weekday', () => {
-    expect(formatDayChip('2026-10-26', '2026-10-26')).toEqual({ weekday: 'Today', day: 'Oct 26' });
-    expect(formatDayChip('2026-10-27', '2026-10-26')).toEqual({ weekday: 'Tue', day: 'Oct 27' });
+    expect(formatDayChip('2026-10-26', '2026-10-26')).toEqual({ weekday: 'Hôm nay', day: '26/10' });
+    expect(formatDayChip('2026-10-27', '2026-10-26')).toEqual({ weekday: 'T3', day: '27/10' });
   });
 
   it('formats the section heading date', () => {
-    expect(formatDayHeading('2026-10-26')).toBe('Monday, October 26');
+    expect(formatDayHeading('2026-10-26')).toBe('Thứ hai, 26/10');
   });
 });

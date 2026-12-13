@@ -4,6 +4,7 @@ import { MapPin, Ticket } from 'lucide-react';
 import { Movie } from '../../types/movie';
 import { useCinemas, useShowtimes } from '../../hooks/useMovies';
 import { useBookingStore } from '../../store/bookingStore';
+import { useCinemaStore } from '../../store/cinemaStore';
 import { releaseHold } from '../../api/booking';
 import { formatCurrencyVND } from '../../utils/formatters';
 import {
@@ -23,15 +24,16 @@ interface ShowtimePickerProps {
 }
 
 function getOptionCaption({ showtime, state }: ShowtimeOption): string {
-  if (state === 'started') return 'Started';
-  if (state === 'sold_out') return 'Sold out';
-  return `${showtime.hall_name} · ${showtime.available_seats} seats left`;
+  if (state === 'started') return 'Đã bắt đầu';
+  if (state === 'sold_out') return 'Hết vé';
+  return `${showtime.hall_name} · còn ${showtime.available_seats} ghế`;
 }
 
 export const ShowtimePicker: React.FC<ShowtimePickerProps> = ({ movie }) => {
   const navigate = useNavigate();
   const { data: showtimes, isLoading, isError, refetch } = useShowtimes(movie.id);
   const { data: cinemas = [] } = useCinemas();
+  const { cinemaId: preferredCinemaId, setCinemaId } = useCinemaStore();
 
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [selectedShowtimeId, setSelectedShowtimeId] = useState<string | null>(null);
@@ -47,6 +49,12 @@ export const ShowtimePicker: React.FC<ShowtimePickerProps> = ({ movie }) => {
     );
 
   const today = getCinemaDate(new Date());
+
+  // The cinema picked in the navbar narrows the list; "all cinemas" shows every one.
+  const preferredCinema = cinemas.find((c) => c.id === preferredCinemaId) ?? null;
+  const visibleCinemas = activeDay
+    ? activeDay.cinemas.filter((c) => !preferredCinema || c.cinemaId === preferredCinema.id)
+    : [];
 
   const handleSelectDate = (date: string) => {
     setSelectedDate(date);
@@ -91,14 +99,14 @@ export const ShowtimePicker: React.FC<ShowtimePickerProps> = ({ movie }) => {
       <ScrollReveal distance={16} duration={500}>
         <div className="mb-5">
           <span className="text-xs font-bold uppercase tracking-widest text-brand mb-1 block">
-            CineGo Schedule
+            Lịch chiếu CineGo
           </span>
           <h2 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold text-white tracking-tight [text-shadow:_0_2px_8px_rgba(0,0,0,0.8)]">
-            Showtimes
+            Suất chiếu
           </h2>
           {activeDay && (
             <p className="mt-1.5 text-xs sm:text-sm text-slate-300">
-              {formatDayHeading(activeDay.date)} · Tickets from{' '}
+              {formatDayHeading(activeDay.date)} · Giá vé từ{' '}
               <span className="font-semibold text-accent-gold">
                 {formatCurrencyVND(activeDay.minPrice)}
               </span>
@@ -108,26 +116,26 @@ export const ShowtimePicker: React.FC<ShowtimePickerProps> = ({ movie }) => {
       </ScrollReveal>
 
       {isLoading ? (
-        <div className="flex gap-2.5 animate-pulse" aria-label="Loading showtimes">
+        <div className="flex gap-2.5 animate-pulse" aria-label="Đang tải suất chiếu">
           {Array.from({ length: 4 }).map((_, idx) => (
             <div key={`day-${idx}`} className="h-[58px] w-[84px] rounded-xl bg-white/10" />
           ))}
         </div>
       ) : isError ? (
         <ErrorState
-          title="Couldn't load showtimes"
-          message="Something went wrong while contacting the server. Please try again."
-          retryText="Retry"
+          title="Không tải được suất chiếu"
+          message="Đã có lỗi khi kết nối máy chủ. Vui lòng thử lại."
+          retryText="Thử lại"
           onRetry={() => refetch()}
         />
       ) : !activeDay ? (
         <EmptyState
           type="now_showing"
-          title="No showtimes yet"
+          title="Chưa có suất chiếu"
           description={
             movie.status === 'coming_soon'
-              ? 'Showtimes for this movie will be announced soon.'
-              : 'There are no upcoming showtimes for this movie right now.'
+              ? 'Suất chiếu của phim này sẽ được công bố sớm.'
+              : 'Hiện chưa có suất chiếu sắp tới cho phim này.'
           }
         />
       ) : (
@@ -160,9 +168,30 @@ export const ShowtimePicker: React.FC<ShowtimePickerProps> = ({ movie }) => {
             })}
           </div>
 
+          {preferredCinema && (
+            <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs sm:text-sm text-slate-300">
+              <span className="inline-flex items-center gap-1.5">
+                <MapPin className="w-3.5 h-3.5 text-brand" />
+                Đang xem suất chiếu tại <strong className="text-white">{preferredCinema.name}</strong>
+              </span>
+              <button
+                type="button"
+                onClick={() => setCinemaId(null)}
+                className="font-semibold text-brand hover:text-brand-300 cursor-pointer"
+              >
+                Xem tất cả rạp
+              </button>
+            </div>
+          )}
+
           {/* One Card per Cinema */}
           <div className="mt-6 flex flex-col gap-4">
-            {activeDay.cinemas.map((cinema) => {
+            {visibleCinemas.length === 0 && (
+              <p className="rounded-card bg-cinema-card/70 border border-cinema-border/80 p-5 text-sm text-slate-300">
+                Rạp bạn chọn không có suất chiếu phim này trong ngày. Hãy chọn ngày khác hoặc xem tất cả rạp.
+              </p>
+            )}
+            {visibleCinemas.map((cinema) => {
               const address = cinemas.find((c) => c.id === cinema.cinemaId)?.address;
 
               return (
@@ -242,7 +271,7 @@ export const ShowtimePicker: React.FC<ShowtimePickerProps> = ({ movie }) => {
                     </p>
                   </>
                 ) : (
-                  <p className="text-sm text-slate-300">Select a showtime to book your seats</p>
+                  <p className="text-sm text-slate-300">Chọn một suất chiếu để đặt ghế</p>
                 )}
               </div>
 
@@ -253,7 +282,7 @@ export const ShowtimePicker: React.FC<ShowtimePickerProps> = ({ movie }) => {
                 className="inline-flex items-center justify-center gap-2 shrink-0 px-6 py-3 min-h-[44px] rounded-full bg-brand text-white font-bold text-xs sm:text-sm uppercase tracking-wider shadow-lg shadow-brand/30 transition-all duration-200 enabled:cursor-pointer enabled:hover:bg-brand-600 enabled:hover:shadow-brand/50 disabled:opacity-40 disabled:shadow-none disabled:cursor-not-allowed"
               >
                 <Ticket className="w-4 h-4" />
-                <span>Book Tickets</span>
+                <span>Đặt vé</span>
               </button>
             </div>
           </div>

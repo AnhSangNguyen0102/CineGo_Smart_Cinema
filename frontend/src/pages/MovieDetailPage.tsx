@@ -44,16 +44,16 @@ export const MovieDetailPage: React.FC = () => {
             {error?.message === MOVIE_NOT_FOUND ? (
               <EmptyState
                 type="search"
-                title="Movie not found"
-                description="This movie doesn't exist or is no longer showing."
-                actionText="Back to Home"
+                title="Không tìm thấy phim"
+                description="Phim không tồn tại hoặc đã ngừng chiếu."
+                actionText="Về trang chủ"
                 onAction={() => navigate('/')}
               />
             ) : (
               <ErrorState
-                title="Couldn't load this movie"
-                message="Something went wrong while contacting the server. Please try again."
-                retryText="Retry"
+                title="Không tải được thông tin phim"
+                message="Đã có lỗi khi kết nối máy chủ. Vui lòng thử lại."
+                retryText="Thử lại"
                 onRetry={() => refetch()}
               />
             )}

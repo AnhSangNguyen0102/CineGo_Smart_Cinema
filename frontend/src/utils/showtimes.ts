@@ -40,14 +40,15 @@ const timeFormatter = new Intl.DateTimeFormat('en-GB', {
 });
 
 // Calendar days are plain YYYY-MM-DD strings, formatted at noon UTC so no time zone can shift them.
-const weekdayFormatter = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short' });
-const dayFormatter = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' });
-const headingFormatter = new Intl.DateTimeFormat('en-US', {
-  timeZone: 'UTC',
-  weekday: 'long',
-  month: 'long',
-  day: 'numeric',
-});
+// Spelled out rather than taken from Intl, whose Vietnamese short weekdays vary by ICU version.
+const WEEKDAY_SHORT_VI = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+const WEEKDAY_LONG_VI = ['Chủ nhật', 'Thứ hai', 'Thứ ba', 'Thứ tư', 'Thứ năm', 'Thứ sáu', 'Thứ bảy'];
+
+function dayMonth(noon: Date): string {
+  const day = String(noon.getUTCDate()).padStart(2, '0');
+  const month = String(noon.getUTCMonth() + 1).padStart(2, '0');
+  return `${day}/${month}`;
+}
 
 /**
  * Get the cinema-local calendar day (YYYY-MM-DD) of an instant.
@@ -117,19 +118,20 @@ function toNoonUtc(date: string): Date {
 }
 
 /**
- * Date selector label, e.g. { weekday: "Today", day: "Oct 26" } or { weekday: "Tue", day: "Oct 27" }.
+ * Date selector label, e.g. { weekday: "Hôm nay", day: "26/10" } or { weekday: "T3", day: "27/10" }.
  */
 export function formatDayChip(date: string, today: string): { weekday: string; day: string } {
   const noon = toNoonUtc(date);
   return {
-    weekday: date === today ? 'Today' : weekdayFormatter.format(noon),
-    day: dayFormatter.format(noon),
+    weekday: date === today ? 'Hôm nay' : WEEKDAY_SHORT_VI[noon.getUTCDay()],
+    day: dayMonth(noon),
   };
 }
 
 /**
- * Section heading date, e.g. "Monday, October 26".
+ * Section heading date, e.g. "Thứ hai, 26/10".
  */
 export function formatDayHeading(date: string): string {
-  return headingFormatter.format(toNoonUtc(date));
+  const noon = toNoonUtc(date);
+  return `${WEEKDAY_LONG_VI[noon.getUTCDay()]}, ${dayMonth(noon)}`;
 }

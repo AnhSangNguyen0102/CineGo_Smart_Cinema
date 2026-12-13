@@ -1,9 +1,8 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Film, AlertCircle, RefreshCw } from 'lucide-react';
-import { Movie } from '../../types/movie';
+import { Movie, getWidescreenImageCandidates } from '../../types/movie';
 import HeroSlide from './HeroSlide';
 import HeroControls from './HeroControls';
-import HeroFilmStrip from './HeroFilmStrip';
 import TrailerModal from '../ui/TrailerModal';
 import useAutoplay from './useAutoplay';
 
@@ -131,7 +130,9 @@ export const HeroCarousel: React.FC<HeroCarouselProps> = ({
     if (count <= 1) return;
     const nextIdx = (activeIndex + 1) % count;
     const nextMovie = movies[nextIdx];
-    const targetUrl = nextMovie?.backdropUrl || nextMovie?.posterUrl;
+    const targetUrl = nextMovie
+      ? getWidescreenImageCandidates(nextMovie)[0] ?? nextMovie.posterUrl
+      : null;
     if (targetUrl) {
       const img = new Image();
       img.src = targetUrl;
@@ -193,14 +194,14 @@ export const HeroCarousel: React.FC<HeroCarouselProps> = ({
   if (isLoading) {
     return (
       <section
-        aria-label="Loading featured movies"
+        aria-label="Đang tải phim nổi bật"
         style={{
           height: 'clamp(560px, 82vh, 800px)',
         }}
         className="relative w-full -mt-16 bg-transparent overflow-hidden flex items-center justify-center select-none"
       >
         <div
-          className="max-w-[1280px] mx-auto w-full h-full px-6 flex items-center justify-between"
+          className="max-w-7xl mx-auto w-full h-full px-4 sm:px-6 lg:px-8 flex items-end"
           style={{
             paddingTop: 'var(--nav-h, 4rem)',
             paddingBottom: '120px',
@@ -221,10 +222,9 @@ export const HeroCarousel: React.FC<HeroCarouselProps> = ({
             </div>
             <div className="flex gap-3 pt-4">
               <div className="w-36 h-12 rounded-full bg-brand/30 animate-pulse" />
-              <div className="w-12 h-12 rounded-full bg-white/10 animate-pulse" />
+              <div className="w-32 h-12 rounded-full bg-white/10 animate-pulse" />
             </div>
           </div>
-          <div className="hidden lg:flex h-full max-h-[560px] aspect-[2/3] shrink-0 rounded-2xl bg-white/5 animate-pulse border border-white/10" />
         </div>
       </section>
     );
@@ -236,7 +236,7 @@ export const HeroCarousel: React.FC<HeroCarouselProps> = ({
   if (isError) {
     return (
       <section
-        aria-label="Featured movies error"
+        aria-label="Lỗi tải phim nổi bật"
         style={{
           height: 'clamp(540px, 80vh, 720px)',
         }}
@@ -246,9 +246,9 @@ export const HeroCarousel: React.FC<HeroCarouselProps> = ({
           <div className="w-14 h-14 rounded-full bg-red-500/10 border border-red-500/20 flex items-center justify-center text-brand mb-4">
             <AlertCircle className="w-7 h-7" />
           </div>
-          <h2 className="text-xl font-bold text-white mb-2">Unable to Load Showcase</h2>
+          <h2 className="text-xl font-bold text-white mb-2">Không tải được phim nổi bật</h2>
           <p className="text-sm text-slate-400 mb-6">
-            We couldn't load the featured lineup. Please check your connection and try again.
+            Đã có lỗi khi tải danh sách phim. Vui lòng kiểm tra kết nối và thử lại.
           </p>
           {onRetry && (
             <button
@@ -257,7 +257,7 @@ export const HeroCarousel: React.FC<HeroCarouselProps> = ({
               className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-brand hover:bg-brand-600 text-white font-semibold text-sm transition-colors shadow-lg shadow-brand/25 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
             >
               <RefreshCw className="w-4 h-4" />
-              <span>Retry</span>
+              <span>Thử lại</span>
             </button>
           )}
         </div>
@@ -271,7 +271,7 @@ export const HeroCarousel: React.FC<HeroCarouselProps> = ({
   if (count === 0) {
     return (
       <section
-        aria-label="No featured movies"
+        aria-label="Chưa có phim nổi bật"
         style={{
           height: 'clamp(540px, 80vh, 720px)',
         }}
@@ -279,9 +279,9 @@ export const HeroCarousel: React.FC<HeroCarouselProps> = ({
       >
         <div className="text-center p-6 max-w-md mx-auto flex flex-col items-center">
           <Film className="w-16 h-16 text-white/20 mb-4" />
-          <h2 className="text-xl font-bold text-white mb-2">No Featured Lineup</h2>
+          <h2 className="text-xl font-bold text-white mb-2">Chưa có phim nổi bật</h2>
           <p className="text-sm text-slate-400">
-            Check back soon for upcoming blockbuster releases and premieres.
+            Lịch chiếu đang được cập nhật, bạn quay lại sau nhé.
           </p>
         </div>
       </section>
@@ -296,7 +296,7 @@ export const HeroCarousel: React.FC<HeroCarouselProps> = ({
       ref={containerRef}
       role="region"
       aria-roledescription="carousel"
-      aria-label="Featured Movies Carousel"
+      aria-label="Phim nổi bật"
       tabIndex={0}
       onKeyDown={handleKeyDown}
       onMouseEnter={() => setIsHovered(true)}
@@ -310,9 +310,9 @@ export const HeroCarousel: React.FC<HeroCarouselProps> = ({
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
       style={{
-        height: 'clamp(540px, 80vh, 720px)',
+        height: 'clamp(560px, 86vh, 820px)',
       }}
-      className="relative w-full -mt-16 bg-transparent overflow-hidden flex items-center justify-center select-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand"
+      className="relative w-full -mt-16 bg-[#070913] overflow-hidden flex items-center justify-center select-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand"
     >
       {/* Slides Container: All slides stay mounted, stacked absolute inset-0 */}
       <div className="absolute inset-0 w-full h-full">
@@ -333,12 +333,9 @@ export const HeroCarousel: React.FC<HeroCarouselProps> = ({
         ))}
       </div>
 
-      {/* Atmospheric Film-Strip Decoration Layer (Global to hero, sits between backdrop & content) */}
-      <HeroFilmStrip />
-
       {/* Hero Controls: Prev/Next Circular Arrow Buttons + Progress Dots */}
       <HeroControls
-        total={count}
+        movies={movies}
         activeIndex={activeIndex}
         isPaused={isPaused}
         cycleKey={cycleKey}

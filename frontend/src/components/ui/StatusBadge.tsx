@@ -33,7 +33,7 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
         )}
         aria-hidden="true"
       />
-      {isNowShowing ? 'Now Showing' : 'Coming Soon'}
+      {isNowShowing ? 'Đang chiếu' : 'Sắp chiếu'}
     </span>
   );
 };

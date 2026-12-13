@@ -114,3 +114,14 @@ export function formatVietnamTicketDate(isoString: string | null | undefined): {
 }
 
 
+
+/**
+ * Short Vietnamese release-date label from an ISO date ("2026-10-24" → "24/10").
+ * Returns null for missing or unparseable input so callers can skip the badge.
+ */
+export function formatReleaseDay(isoDate: string | null | undefined): string | null {
+  if (!isoDate) return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(isoDate);
+  if (!match) return null;
+  return `${match[3]}/${match[2]}`;
+}

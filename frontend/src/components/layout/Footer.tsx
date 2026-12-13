@@ -10,18 +10,18 @@ export const Footer: React.FC = () => {
           <CineGoLogo className="h-8 w-auto" />
 
           <p className="text-xs text-cinema-muted max-w-md">
-            Next-generation intelligent cinema booking platform. Experience high-definition projection, Dolby Atmos sound, and seamless real-time seat reservation.
+            Nền tảng đặt vé xem phim thông minh: chọn suất, chọn ghế theo thời gian thực và nhận vé QR ngay trên điện thoại.
           </p>
 
           <div className="text-xs text-cinema-subtle flex items-center justify-center gap-1">
-            <span>Built with</span>
+            <span>Làm với</span>
             <Heart className="w-3.5 h-3.5 text-brand fill-brand" />
-            <span>for CineGo Cinema</span>
+            <span>bởi đội CineGo</span>
           </div>
         </div>
 
         <div className="mt-8 pt-6 border-t border-cinema-border/40 text-center text-[11px] text-cinema-subtle">
-          © {new Date().getFullYear()} CineGo Smart Cinema. All rights reserved.
+          © {new Date().getFullYear()} CineGo Smart Cinema. Bảo lưu mọi quyền.
         </div>
       </div>
     </footer>

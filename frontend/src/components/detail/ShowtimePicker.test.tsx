@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ShowtimePicker } from './ShowtimePicker';
 import { useBookingStore } from '../../store/bookingStore';
+import { useCinemaStore } from '../../store/cinemaStore';
 import * as moviesHook from '../../hooks/useMovies';
 import * as bookingApi from '../../api/booking';
 import { Movie } from '../../types/movie';
@@ -31,8 +32,9 @@ const mockMovie: Movie = {
   casts: 'Sam Worthington, Zoe Saldana',
   castList: ['Sam Worthington', 'Zoe Saldana'],
   genre: 'Action, Sci-Fi',
+  genreLabel: 'Action, Sci-Fi',
   durationMinutes: 192,
-  durationFormatted: '3h 12m',
+  durationFormatted: '192 phút',
   language: 'Tiếng Anh',
   languageLabel: 'Tiếng Anh',
   ageRating: 'P',
@@ -139,7 +141,7 @@ describe('ShowtimePicker - Reset on New Showtime', () => {
     fireEvent.click(showtimeBtn);
 
     // Click "Book Tickets" button
-    const bookBtn = screen.getByRole('button', { name: /Book Tickets/i });
+    const bookBtn = screen.getByRole('button', { name: /Đặt vé/i });
     fireEvent.click(bookBtn);
 
     // Verify booking store was cleanly reset and updated for the new showtime
@@ -156,5 +158,61 @@ describe('ShowtimePicker - Reset on New Showtime', () => {
     await waitFor(() => {
       expect(screen.getByText('Seat Selection Mock')).toBeDefined();
     });
+  });
+});
+
+describe('ShowtimePicker - preferred cinema filter', () => {
+  const twoCinemas = [
+    ...mockCinemas,
+    { id: 'cin-2', name: 'CineGo Thủ Đức', address: 'Vincom Thủ Đức', city: 'Hồ Chí Minh', status: 'active' },
+  ];
+  const showtimesAtBoth = [
+    mockShowtimes[0],
+    { ...mockShowtimes[0], id: 'st-new-2', cinema_id: 'cin-2', cinema_name: 'CineGo Thủ Đức' },
+  ];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    (moviesHook.useShowtimes as any).mockReturnValue({
+      data: showtimesAtBoth,
+      isLoading: false,
+      isError: false,
+      refetch: vi.fn(),
+    });
+    (moviesHook.useCinemas as any).mockReturnValue({ data: twoCinemas });
+  });
+
+  afterEach(() => {
+    useCinemaStore.getState().setCinemaId(null);
+    cleanup();
+  });
+
+  const renderPicker = () =>
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <ShowtimePicker movie={mockMovie} />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+  it('shows only the cinema picked in the navbar, with a way back to all cinemas', () => {
+    useCinemaStore.getState().setCinemaId('cin-2');
+    renderPicker();
+
+    expect(screen.getByRole('heading', { name: 'CineGo Thủ Đức' })).toBeDefined();
+    expect(screen.queryByRole('heading', { name: 'CineGo Landmark 81' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Xem tất cả rạp' }));
+
+    expect(screen.getByRole('heading', { name: 'CineGo Landmark 81' })).toBeDefined();
+    expect(useCinemaStore.getState().cinemaId).toBeNull();
+  });
+
+  it('lists every cinema when none is picked', () => {
+    renderPicker();
+    expect(screen.getByRole('heading', { name: 'CineGo Thủ Đức' })).toBeDefined();
+    expect(screen.getByRole('heading', { name: 'CineGo Landmark 81' })).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Xem tất cả rạp' })).toBeNull();
   });
 });
