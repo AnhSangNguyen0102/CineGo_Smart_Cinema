@@ -44,6 +44,7 @@ Registration accepts only customer data; role values from a client are not accep
 | `DELETE /seat-holds/{hold_id}` | Owning Customer | Immediately releases one hold; other customers receive a live event |
 | `POST /showtimes/{showtime_id}/smart-seat` | Customer | `{ "count": 2, "together": true, "preferred_zone": "middle" }`; returns up to three ranked available groups |
 | `GET /showtimes/{showtime_id}/live-seats?ticket=<one-use-ticket>` (WebSocket) | Authenticated one-use ticket | Connect after `POST /auth/socket-ticket`; broadcasts `seat_status_changed` event and changed seat IDs. Re-fetch the seat map after each event. |
+| `POST /vouchers/preview` | Customer | `{ "code", "subtotal" }` → `{ "code", "voucher_type", "discount" }`; 422 when the code is unknown, inactive, expired, used up or the subtotal is below its minimum. Preview only: `POST /orders` recomputes the discount |
 | `POST /orders` | Customer | `{ "showtime_id", "seat_ids": [...], "food_items": [{ "food_item_id", "quantity" }], "voucher_code?" }`; validates active holds and computes all prices on the server |
 | `GET /orders?page=&page_size=` | Customer | Own booking history only |
 | `GET /orders/{order_id}` | Owning Customer | Own order details only |

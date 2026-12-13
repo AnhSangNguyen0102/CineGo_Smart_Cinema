@@ -21,7 +21,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.config import Settings
 from app.db import Base, SessionLocal, engine
 from app.main import app
-from app.models import Cinema, FoodItem, Hall, Movie, Order, OrderItem, Payment, Seat, SeatHold, Showtime, Ticket, User
+from app.models import Cinema, FoodItem, Hall, Movie, Order, OrderItem, Payment, Seat, SeatHold, Showtime, Ticket, User, Voucher
 from app.schemas import OrderItemOut, RegisterRequest
 from app.security import hash_password, sign_ticket, verify_password, verify_ticket_token
 
@@ -442,6 +442,7 @@ def test_tickets_endpoints_include_poster_url() -> None:
         assert "poster_url" in tickets_data[0]
         assert tickets_data[0]["poster_url"] == sample_poster
         assert tickets_data[0]["ticket_code"] == ticket_code
+        assert tickets_data[0]["seat_type"] == "standard"
 
         # Test detail endpoint: GET /api/v1/tickets/{ticket_code}
         detail_res = client.get(f"/api/v1/tickets/{ticket_code}", headers=auth_headers)
@@ -502,3 +503,51 @@ def test_movie_out_includes_backdrop_release_date_and_score() -> None:
     assert item["backdrop_url"] == "https://image.tmdb.org/t/p/w1280/b.jpg"
     assert item["release_date"] == "2026-10-24"
     assert item["vote_average"] == 7.5
+
+
+def test_voucher_preview_returns_discount_or_422() -> None:
+    email = f"voucher-{uuid.uuid4().hex[:8]}@example.com"
+    password = "StrongPassword123"
+    code = f"PCT{uuid.uuid4().hex[:6].upper()}"
+    with SessionLocal() as db:
+        db.add(
+            Voucher(
+                code=code,
+                voucher_type="percent",
+                value=Decimal("10"),
+                min_order=Decimal("100000"),
+                max_discount=Decimal("30000"),
+                status="active",
+            )
+        )
+        db.commit()
+
+    with TestClient(app) as client:
+        assert client.post("/api/v1/vouchers/preview", json={"code": code, "subtotal": "200000"}).status_code == 401
+
+        client.post(
+            "/api/v1/auth/register",
+            json={
+                "full_name": "Voucher Customer",
+                "email": email,
+                "phone": "+84987650000",
+                "password": password,
+                "password_confirmation": password,
+            },
+        )
+        token = client.post("/api/v1/auth/login", json={"email": email, "password": password}).json()["access_token"]
+        headers = {"Authorization": f"Bearer {token}"}
+
+        ok = client.post("/api/v1/vouchers/preview", json={"code": code.lower(), "subtotal": "200000"}, headers=headers)
+        assert ok.status_code == 200
+        assert ok.json()["code"] == code
+        assert Decimal(ok.json()["discount"]) == Decimal("20000")
+
+        capped = client.post("/api/v1/vouchers/preview", json={"code": code, "subtotal": "900000"}, headers=headers)
+        assert Decimal(capped.json()["discount"]) == Decimal("30000")
+
+        below_min = client.post("/api/v1/vouchers/preview", json={"code": code, "subtotal": "50000"}, headers=headers)
+        assert below_min.status_code == 422
+
+        unknown = client.post("/api/v1/vouchers/preview", json={"code": "NOPE", "subtotal": "200000"}, headers=headers)
+        assert unknown.status_code == 422

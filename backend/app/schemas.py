@@ -201,6 +201,17 @@ class OrderCreateRequest(BaseModel):
         return self
 
 
+class VoucherPreviewRequest(BaseModel):
+    code: str = Field(min_length=1, max_length=40)
+    subtotal: Decimal = Field(ge=0)
+
+
+class VoucherPreviewOut(BaseModel):
+    code: str
+    voucher_type: Literal["fixed", "percent"]
+    discount: Decimal
+
+
 class OrderItemOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: uuid.UUID
@@ -248,6 +259,7 @@ class TicketOut(BaseModel):
     hall_name: str
     start_at: datetime
     seat_label: str
+    seat_type: str | None = None
     qr_token: str
     checked_in_at: datetime | None
     poster_url: str | None = None
