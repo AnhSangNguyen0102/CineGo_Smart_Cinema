@@ -88,6 +88,7 @@ describe('TicketsPage', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     cleanup();
   });
 
@@ -139,6 +140,9 @@ describe('TicketsPage', () => {
   });
 
   it('sorts upcoming tickets first (sắp chiếu lên trước)', async () => {
+    // Pin "now" so the fixed dates below stay future/past regardless of the real date.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-22T00:00:00Z'));
     // Ticket 1: 3 days in future
     // Ticket 2: 1 day in future (soonest upcoming)
     // Ticket 3: in the past
