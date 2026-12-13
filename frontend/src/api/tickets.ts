@@ -11,6 +11,7 @@ export interface TicketItem {
   qr_token: string;
   checked_in_at: string | null;
   poster_url?: string | null;
+  seat_type?: string | null;
 }
 
 export type TicketOut = TicketItem;
