@@ -4,6 +4,7 @@ import { useCatalogFilters } from '../../hooks/useCatalogFilters';
 import { getMovies } from '../../api/catalog';
 import { Movie } from '../../types/movie';
 import { cn } from '../../utils/cn';
+import { tmdbImage } from '../../utils/tmdbImage';
 
 interface NavbarSearchProps {
   className?: string;
@@ -204,7 +205,7 @@ export const NavbarSearch: React.FC<NavbarSearchProps> = ({
                 <div className="w-9 h-12 rounded bg-black/40 overflow-hidden flex-shrink-0 border border-white/10">
                   {movie.posterUrl ? (
                     <img
-                      src={movie.posterUrl}
+                      src={tmdbImage(movie.posterUrl, 'w92')}
                       alt=""
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform"
                     />

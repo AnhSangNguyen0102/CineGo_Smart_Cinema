@@ -2,6 +2,7 @@ import React from 'react';
 import { ChevronLeft, ChevronRight, Film } from 'lucide-react';
 import { Movie } from '../../types/movie';
 import { cn } from '../../utils/cn';
+import { tmdbImage } from '../../utils/tmdbImage';
 
 export interface HeroControlsProps {
   movies: Movie[];
@@ -83,7 +84,7 @@ export const HeroControls: React.FC<HeroControlsProps> = ({
                   )}
                 >
                   {movie.posterUrl ? (
-                    <img src={movie.posterUrl} alt="" loading="lazy" className="w-full h-full object-cover" />
+                    <img src={tmdbImage(movie.posterUrl, 'w92')} alt="" loading="lazy" className="w-full h-full object-cover" />
                   ) : (
                     <span className="w-full h-full flex items-center justify-center bg-white/5">
                       <Film className="w-4 h-4 text-white/30" />

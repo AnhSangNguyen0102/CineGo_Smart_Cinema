@@ -5,6 +5,7 @@ import { Movie } from '../../types/movie';
 import { formatReleaseDay } from '../../utils/formatters';
 import AgeRatingBadge from '../ui/AgeRatingBadge';
 import SpotlightCard from '../effects/SpotlightCard';
+import { tmdbImage } from '../../utils/tmdbImage';
 
 interface MovieCardProps {
   movie: Movie;
@@ -19,7 +20,7 @@ const actionClass =
 export const MovieCard: React.FC<MovieCardProps> = ({ movie, onWatchTrailer }) => {
   const [imageError, setImageError] = useState(false);
   const isNowShowing = movie.status === 'now_showing';
-  const posterSrc = !imageError && movie.posterUrl ? movie.posterUrl : null;
+  const posterSrc = !imageError && movie.posterUrl ? tmdbImage(movie.posterUrl, 'w342') : null;
   const releaseDay = !isNowShowing ? formatReleaseDay(movie.releaseDate) : null;
   const detailHref = `/movies/${movie.id}`;
 

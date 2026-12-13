@@ -24,7 +24,6 @@ export const Navbar: React.FC<NavbarProps> = () => {
 
   // On other pages the Discover section lives on Home.
   const isHome = useLocation().pathname === '/';
-  const discoverHref = isHome ? '#discover' : '/#discover';
   const { filters, setTab, scrollToDiscover } = useCatalogFilters();
 
   const tabLinks: { tab: MovieStatus; label: string }[] = [
@@ -142,15 +141,15 @@ export const Navbar: React.FC<NavbarProps> = () => {
 
           {/* 3. Right Action: quick booking + account + responsive menu buttons */}
           <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
-            {/* Quick booking: secondary icon button, so the page's own CTA keeps the red accent */}
-            <a
-              href={discoverHref}
-              title="Đặt vé nhanh"
-              aria-label="Đặt vé nhanh"
+            {/* Booked tickets: secondary icon button (signed-out visitors are sent to log in first) */}
+            <Link
+              to="/tickets"
+              title="Vé đã đặt"
+              aria-label="Vé đã đặt"
               className="hidden sm:inline-flex items-center justify-center w-10 h-10 rounded-btn text-slate-200 hover:text-white hover:bg-white/10 border border-white/10 hover:border-white/20 transition-colors"
             >
               <Ticket className="w-4 h-4" />
-            </a>
+            </Link>
 
             {/* Account / User Button (sm:flex) */}
             <div className="hidden sm:flex items-center">
