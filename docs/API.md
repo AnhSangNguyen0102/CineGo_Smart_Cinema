@@ -34,7 +34,7 @@ Registration accepts only customer data; role values from a client are not accep
 
 | Method & path | Permission | Behavior |
 |---|---|---|
-| `GET /movies?q=&genre=&status=&page=&page_size=` | Guest | Paginated movie catalog; `status` is `now_showing` or `coming_soon`; page size max 100 |
+| `GET /movies?q=&genre=&status=&sort=&page=&page_size=` | Guest | Paginated movie catalog; `status` is `now_showing` or `coming_soon`; `sort` is `title` (default), `-title`, `duration`, `-duration` or `newest`; page size max 100 |
 | `GET /movies/{movie_id}` | Guest | Movie detail, including synopsis, cast, director, rating and media URLs |
 | `GET /cinemas` | Guest | Active cinemas |
 | `GET /showtimes?movie_id=&cinema_id=&date=` | Guest | Future scheduled showtimes with current available seat counts |

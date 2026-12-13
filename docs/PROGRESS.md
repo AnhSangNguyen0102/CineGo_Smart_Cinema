@@ -25,7 +25,8 @@ _Cập nhật: 13/12/2026 — commit gốc `3957271`_
 
 | Màn hình / chức năng | Trạng thái | Ghi chú |
 |---|---|---|
-| Trang chủ: hero carousel, film strip, khám phá phim, tìm kiếm, lọc thể loại | ✅ Xong | Dùng API thật, có dữ liệu mock làm dự phòng |
+| Trang chủ: hero ảnh nền toàn màn hình, khám phá phim (chips thể loại, tab có số lượng, "Xem thêm"), tìm kiếm | ✅ Xong | Làm lại theo góp ý UI; giao diện thống nhất tiếng Việt |
+| Bộ chọn rạp trên navbar | ✅ Xong | Lưu trên trình duyệt, lọc danh sách suất chiếu |
 | Chi tiết phim + chọn suất chiếu | ✅ Xong | |
 | Đăng nhập / đăng ký, route bảo vệ | ✅ Xong | |
 | Chọn ghế (WebSocket trực tiếp, gợi ý ghế) | ✅ Xong | |
@@ -38,6 +39,8 @@ _Cập nhật: 13/12/2026 — commit gốc `3957271`_
 
 ## Việc cần lưu ý
 
+- Phim đã có `backdrop_url`, `release_date`, `vote_average` (migration `002`, import TMDB `--refresh-existing`). Chưa có định dạng chiếu (IMAX/2D).
+- Suất chiếu demo đã tạo tới 31/12/2026 (`python -m app.seed_demo --until YYYY-MM-DD` để kéo dài thêm).
 - README gốc vẫn ghi frontend dùng MSW / "simulated WebSocket" — không còn đúng (đã chuyển sang API thật), nên cập nhật lại.
 - Đã sửa test `TicketsPage › sorts upcoming tickets first`: test dùng ngày cố định tháng 11/2026 nên bị hỏng khi thời gian thực vượt qua; nay cố định "thời điểm hiện tại" trong test.
 
