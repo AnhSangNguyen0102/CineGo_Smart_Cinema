@@ -48,6 +48,9 @@ CREATE TABLE movies (
     age_rating varchar(20),
     trailer_url varchar(2048),
     poster_url varchar(2048),
+    backdrop_url varchar(2048),
+    release_date date,
+    vote_average double precision CHECK (vote_average IS NULL OR (vote_average >= 0 AND vote_average <= 10)),
     status varchar(20) NOT NULL DEFAULT 'coming_soon' CHECK (status IN ('now_showing', 'coming_soon', 'inactive')),
     created_at timestamptz NOT NULL DEFAULT now()
 );

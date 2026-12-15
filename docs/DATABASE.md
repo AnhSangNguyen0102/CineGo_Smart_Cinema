@@ -64,6 +64,8 @@ erDiagram
     string genre
     int duration_minutes
     string age_rating
+    date release_date
+    float vote_average
     string status
   }
   SHOWTIMES {

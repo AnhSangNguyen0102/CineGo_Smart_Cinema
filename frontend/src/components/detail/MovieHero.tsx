@@ -99,9 +99,9 @@ export const MovieHero: React.FC<MovieHeroProps> = ({ movie }) => {
 
           {/* Meta row: genre · duration · age rating · language */}
           <div className="flex flex-wrap items-center justify-center md:justify-start gap-2 sm:gap-2.5 mb-5 text-xs sm:text-sm font-semibold text-slate-200 [text-shadow:_0_1px_4px_rgba(0,0,0,0.8)]">
-            {movie.genre && (
+            {movie.genreLabel && (
               <span className="px-2.5 py-0.5 rounded-full bg-white/10 border border-white/15 backdrop-blur-sm text-white">
-                {movie.genre}
+                {movie.genreLabel}
               </span>
             )}
             {movie.durationMinutes > 0 && (
@@ -136,13 +136,13 @@ export const MovieHero: React.FC<MovieHeroProps> = ({ movie }) => {
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 mb-7 text-left text-sm">
               {movie.director && (
                 <>
-                  <dt className="text-cinema-subtle">Director</dt>
+                  <dt className="text-cinema-subtle">Đạo diễn</dt>
                   <dd className="text-slate-200">{movie.director}</dd>
                 </>
               )}
               {movie.castList.length > 0 && (
                 <>
-                  <dt className="text-cinema-subtle">Cast</dt>
+                  <dt className="text-cinema-subtle">Diễn viên</dt>
                   <dd className="text-slate-200">{movie.castList.join(', ')}</dd>
                 </>
               )}
@@ -157,7 +157,7 @@ export const MovieHero: React.FC<MovieHeroProps> = ({ movie }) => {
               className="inline-flex items-center justify-center gap-2 px-6 sm:px-7 py-3 min-h-[44px] rounded-full bg-brand hover:bg-brand-600 text-white font-bold text-xs sm:text-sm uppercase tracking-wider shadow-lg shadow-brand/30 hover:shadow-brand/50 hover:scale-[1.02] active:scale-95 transition-all duration-200 cursor-pointer"
             >
               {isNowShowing ? <Ticket className="w-4 h-4" /> : <CalendarClock className="w-4 h-4" />}
-              <span>{isNowShowing ? 'Book Tickets' : 'See Showtimes'}</span>
+              <span>{isNowShowing ? 'Đặt vé' : 'Xem lịch chiếu'}</span>
             </button>
 
             {movie.trailerEmbedUrl && (
@@ -168,7 +168,7 @@ export const MovieHero: React.FC<MovieHeroProps> = ({ movie }) => {
                 className="inline-flex items-center justify-center gap-2 px-5 py-3 min-h-[44px] rounded-full bg-white/10 hover:bg-white/20 border border-white/20 backdrop-blur-md text-white font-semibold text-xs sm:text-sm transition-all duration-200 hover:scale-[1.02] active:scale-95 cursor-pointer"
               >
                 <Play className="w-4 h-4 fill-white" />
-                <span>Watch Trailer</span>
+                <span>Xem trailer</span>
               </button>
             )}
           </div>

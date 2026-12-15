@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Film, Play, Ticket, Info } from 'lucide-react';
-import { Movie } from '../../types/movie';
+import { Film, Play, Ticket, Info, Star, CalendarDays } from 'lucide-react';
+import { Movie, getWidescreenImageCandidates } from '../../types/movie';
+import { formatReleaseDay } from '../../utils/formatters';
 import StatusBadge from '../ui/StatusBadge';
 import AgeRatingBadge from '../ui/AgeRatingBadge';
 
@@ -18,6 +19,9 @@ export interface HeroSlideProps {
   onWatchTrailer?: (movie: Movie, triggerEl: HTMLElement) => void;
 }
 
+// YouTube answers a missing maxres frame with a 120px placeholder instead of an error.
+const MIN_BACKDROP_WIDTH = 640;
+
 export const HeroSlide: React.FC<HeroSlideProps> = ({
   movie,
   index,
@@ -30,315 +34,227 @@ export const HeroSlide: React.FC<HeroSlideProps> = ({
   prefersReducedMotion,
   onWatchTrailer,
 }) => {
-  const [backdropError, setBackdropError] = useState(false);
+  const candidates = useMemo(() => getWidescreenImageCandidates(movie), [movie]);
+  const [candidateIndex, setCandidateIndex] = useState(0);
   const [posterError, setPosterError] = useState(false);
 
-  const hasBackdrop = Boolean(movie.backdropUrl) && !backdropError;
+  const backdropSrc = candidates[candidateIndex] ?? null;
   const hasPoster = Boolean(movie.posterUrl) && !posterError;
   const isNowShowing = movie.status === 'now_showing';
-
-  const durationDisplay =
-    movie.durationFormatted ||
-    (movie.durationMinutes > 0 ? `${movie.durationMinutes} min` : null) ||
-    (movie.durationMin && movie.durationMin > 0 ? `${movie.durationMin} min` : null);
-
+  const releaseDay = formatReleaseDay(movie.releaseDate);
   const isVisible = isActive || isOutgoing;
 
-  // Determine drift animations for background image
-  const getBgAnimationStyle = () => {
-    if (prefersReducedMotion) {
-      return {
-        opacity: isActive ? 1 : 0,
-        transition: 'opacity 300ms ease-out',
-      };
-    }
+  const skipBackdrop = () => setCandidateIndex((i) => i + 1);
 
+  const getBgAnimationStyle = (): React.CSSProperties => {
+    if (prefersReducedMotion) {
+      return { opacity: isActive ? 1 : 0, transition: 'opacity 300ms ease-out' };
+    }
     if (isActive && isTransitioning) {
       return {
         animation: `${direction === 'next' ? 'slideInNextBg' : 'slideInPrevBg'} 1100ms cubic-bezier(0.22, 0.8, 0.24, 1) forwards`,
         willChange: 'transform, opacity',
       };
     }
-
     if (isOutgoing && isTransitioning) {
       return {
         animation: `${direction === 'next' ? 'slideOutNextBg' : 'slideOutPrevBg'} 1100ms cubic-bezier(0.22, 0.8, 0.24, 1) forwards`,
         willChange: 'transform, opacity',
       };
     }
-
-    return {
-      opacity: isActive ? 1 : 0,
-      transform: 'translateX(0)',
-    };
+    return { opacity: isActive ? 1 : 0, transform: 'translateX(0)' };
   };
 
-  // Determine drift animations for foreground sharp poster (Only horizontal translateX, NEVER translateY)
-  const getPosterAnimationStyle = () => {
+  const getTextAnimation = (delayMs: number): React.CSSProperties => {
     if (prefersReducedMotion) {
-      return {
-        opacity: isActive ? 1 : 0,
-        transition: 'opacity 300ms ease-out',
-      };
+      return { opacity: isActive ? 1 : 0, transition: 'opacity 300ms ease-out' };
     }
-
-    if (isActive && isTransitioning) {
-      return {
-        animation: `${direction === 'next' ? 'slideInNextPoster' : 'slideInPrevPoster'} 1100ms cubic-bezier(0.22, 0.8, 0.24, 1) forwards`,
-        willChange: 'transform, opacity',
-      };
-    }
-
     if (isOutgoing && isTransitioning) {
-      return {
-        animation: `${direction === 'next' ? 'slideOutNextPoster' : 'slideOutPrevPoster'} 1100ms cubic-bezier(0.22, 0.8, 0.24, 1) forwards`,
-        willChange: 'transform, opacity',
-      };
+      return { animation: 'heroTextFadeOut 300ms ease-out forwards', willChange: 'opacity' };
     }
-
-    return {
-      opacity: isActive ? 1 : 0,
-      transform: 'translateX(0)',
-    };
-  };
-
-  // Text animation styles
-  const getTextAnimation = (delayMs: number) => {
-    if (prefersReducedMotion) {
-      return {
-        opacity: isActive ? 1 : 0,
-        transition: 'opacity 300ms ease-out',
-      };
-    }
-
-    if (isOutgoing && isTransitioning) {
-      return {
-        animation: 'heroTextFadeOut 300ms ease-out forwards',
-        willChange: 'opacity',
-      };
-    }
-
     if (isActive && isTransitioning) {
       return {
         animation: `heroContentSlideUp 450ms cubic-bezier(0.22, 0.8, 0.24, 1) ${delayMs}ms both`,
         willChange: 'transform, opacity',
       };
     }
-
-    return {
-      opacity: isActive ? 1 : 0,
-    };
+    return { opacity: isActive ? 1 : 0 };
   };
+
+  const separator = <span className="text-white/40 select-none" aria-hidden="true">·</span>;
 
   return (
     <div
       role="group"
       aria-roledescription="slide"
-      aria-label={`${index + 1} of ${total}`}
+      aria-label={`${index + 1} / ${total}`}
       aria-hidden={!isActive}
       className="absolute inset-0 w-full h-full select-none pointer-events-none"
-      style={{
-        visibility: isVisible ? 'visible' : 'hidden',
-      }}
+      style={{ visibility: isVisible ? 'visible' : 'hidden' }}
     >
-      {/* ---------------------------------------------------------------------- */}
-      {/* LAYER A: Backdrop Layer (absolute inset-0)                             */}
-      {/* Background image + gradients. ONLY this layer gets the bottom fade mask*/}
-      {/* ---------------------------------------------------------------------- */}
+      {/* LAYER A: full-bleed widescreen backdrop */}
       <div
-        className="absolute inset-0 overflow-hidden pointer-events-none"
-        style={{
-          maskImage: 'linear-gradient(to bottom, #000 0%, #000 65%, transparent 100%)',
-          WebkitMaskImage: 'linear-gradient(to bottom, #000 0%, #000 65%, transparent 100%)',
-          zIndex: isActive ? 2 : isOutgoing ? 1 : 0,
-        }}
+        className="absolute inset-0 overflow-hidden pointer-events-none bg-[#070913]"
+        style={{ zIndex: isActive ? 2 : isOutgoing ? 1 : 0 }}
       >
-        {/* Animated Background Container (Drifts ~4% horizontally via translateX) */}
         <div className="absolute inset-0 w-full h-full" style={getBgAnimationStyle()}>
-          {hasBackdrop ? (
-            /* Landscape Backdrop with Ken Burns Zoom */
+          {backdropSrc ? (
             <img
-              src={movie.backdropUrl!}
-              alt={`${movie.title} banner`}
+              key={backdropSrc}
+              src={backdropSrc}
+              alt=""
               loading={isFirstSlide ? 'eager' : 'lazy'}
               fetchPriority={isFirstSlide ? 'high' : 'auto'}
-              onError={() => setBackdropError(true)}
-              className="w-full h-full object-cover object-center"
-              style={{
-                animation: prefersReducedMotion ? 'none' : 'kenBurns 8s ease-out forwards',
+              onError={skipBackdrop}
+              onLoad={(e) => {
+                if (e.currentTarget.naturalWidth < MIN_BACKDROP_WIDTH) skipBackdrop();
               }}
+              className="w-full h-full object-cover object-[center_25%]"
+              style={{ animation: prefersReducedMotion ? 'none' : 'kenBurns 8s ease-out forwards' }}
             />
           ) : hasPoster ? (
-            /* Scaled, heavily blurred poster fallback as backdrop */
+            // No widescreen image: a blurred, enlarged poster keeps the slide's colours.
             <img
               src={movie.posterUrl!}
               alt=""
               loading={isFirstSlide ? 'eager' : 'lazy'}
-              fetchPriority={isFirstSlide ? 'high' : 'auto'}
               onError={() => setPosterError(true)}
-              className="w-full h-full object-cover object-center scale-[1.4] blur-2xl brightness-[0.45]"
+              className="w-full h-full object-cover object-center scale-[1.4] blur-2xl brightness-[0.5]"
             />
           ) : (
-            /* Fallback gradient with a film icon */
             <div className="w-full h-full bg-gradient-to-tr from-[#070913] via-[#12162A] to-[#0A0D1B] flex items-center justify-center">
               <Film className="w-24 h-24 text-white/10" />
             </div>
           )}
 
-          {/* Left-to-Right cinematic dark fade for text readability */}
+          {/* Dark → transparent from the left, so the text block always reads */}
           <div
-            className="absolute inset-0 pointer-events-none"
+            className="absolute inset-0"
             style={{
               background:
-                'linear-gradient(to right, rgba(7, 9, 19, 0.94) 0%, rgba(7, 9, 19, 0.78) 35%, rgba(7, 9, 19, 0.25) 65%, transparent 100%)',
+                'linear-gradient(to right, rgba(7,9,19,0.96) 0%, rgba(7,9,19,0.82) 28%, rgba(7,9,19,0.35) 55%, transparent 80%)',
             }}
           />
-
-          {/* Bottom fade into page dark background */}
+          {/* Dark → transparent from the bottom, blending into the page */}
           <div
-            className="absolute inset-0 pointer-events-none"
+            className="absolute inset-0"
             style={{
               background:
-                'linear-gradient(to top, #070913 0%, rgba(7, 9, 19, 0.8) 18%, transparent 50%)',
+                'linear-gradient(to top, #070913 0%, rgba(7,9,19,0.85) 14%, rgba(7,9,19,0.2) 45%, transparent 65%)',
             }}
           />
-
-          {/* Subtle top fade under the navbar */}
+          {/* Soft top fade under the navbar */}
           <div
-            className="absolute inset-0 pointer-events-none"
-            style={{
-              background:
-                'linear-gradient(to bottom, rgba(7, 9, 19, 0.65) 0%, rgba(7, 9, 19, 0.2) 20%, transparent 40%)',
-            }}
+            className="absolute inset-0"
+            style={{ background: 'linear-gradient(to bottom, rgba(7,9,19,0.7) 0%, transparent 22%)' }}
           />
         </div>
       </div>
 
-      {/* ---------------------------------------------------------------------- */}
-      {/* LAYER B: Content Layer (relative z-10, NOT masked)                      */}
-      {/* Balanced 2-column layout: text block + sharp poster in max-w-7xl        */}
-      {/* ---------------------------------------------------------------------- */}
+      {/* LAYER B: content, anchored bottom-left like a film title card */}
       <div
-        className="relative max-w-7xl mx-auto w-full h-full px-4 sm:px-6 lg:px-8 flex flex-row items-center justify-between gap-8 lg:gap-12 xl:gap-16 pointer-events-none"
+        className="relative max-w-7xl mx-auto w-full h-full px-4 sm:px-6 lg:px-8 flex items-end"
         style={{
           paddingTop: 'calc(var(--nav-h, 4rem) + 0.5rem)',
-          paddingBottom: '3.5rem',
+          paddingBottom: '5.5rem',
           zIndex: isActive ? 20 : isOutgoing ? 10 : 0,
           pointerEvents: isActive ? 'auto' : 'none',
         }}
       >
-        {/* Left: Text Block */}
-        <div className="flex-1 max-w-2xl w-full text-left pointer-events-auto flex flex-col justify-center">
-          {/* Status Badge */}
-          <div className="flex items-center mb-2.5 sm:mb-3" style={getTextAnimation(180)}>
+        <div className="max-w-2xl w-full text-left">
+          <div className="flex items-center gap-2 mb-3" style={getTextAnimation(180)}>
             <StatusBadge status={movie.status} size="md" />
+            {!isNowShowing && releaseDay && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 border border-white/15 text-xs font-semibold text-white backdrop-blur-md">
+                <CalendarDays className="w-3.5 h-3.5" />
+                Khởi chiếu {releaseDay}
+              </span>
+            )}
           </div>
 
-          {/* Title */}
           <h1
             aria-live={isActive ? 'polite' : 'off'}
-            className="text-2xl sm:text-3xl md:text-4xl lg:text-5xl font-black text-white tracking-tight line-clamp-2 leading-[1.12] mb-3 [text-shadow:_0_2px_12px_rgba(0,0,0,0.9)]"
+            className="text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-black text-white tracking-tight line-clamp-2 leading-[1.08] mb-3 [text-shadow:_0_2px_12px_rgba(0,0,0,0.9)]"
             style={getTextAnimation(240)}
           >
             {movie.title}
           </h1>
 
-          {/* Meta row: genre · duration · age-rating chip · language */}
+          {/* Metadata: age · rating · genre · duration · language */}
           <div
-            className="flex flex-wrap items-center gap-2 sm:gap-2.5 mb-3 sm:mb-4 text-xs sm:text-sm font-semibold text-slate-200 [text-shadow:_0_1px_4px_rgba(0,0,0,0.8)]"
+            className="flex flex-wrap items-center gap-2 sm:gap-2.5 mb-4 text-xs sm:text-sm font-semibold text-slate-200 [text-shadow:_0_1px_4px_rgba(0,0,0,0.8)]"
             style={getTextAnimation(300)}
           >
-            {movie.genre && (
-              <span className="px-2.5 py-0.5 rounded-full bg-white/10 border border-white/15 backdrop-blur-sm text-white">
-                {movie.genre}
+            {movie.ageRating && <AgeRatingBadge rating={movie.ageRating} size="md" />}
+            {typeof movie.rating === 'number' && (
+              <span
+                className="inline-flex items-center gap-1 text-accent-gold"
+                aria-label={`Điểm khán giả ${movie.rating.toFixed(1)} trên 10`}
+              >
+                <Star className="w-4 h-4 fill-accent-gold" />
+                {movie.rating.toFixed(1)}
+                <span className="text-white/50 font-medium">/10</span>
               </span>
             )}
-
-            {durationDisplay && (
+            {movie.genreLabel && (
               <>
-                {movie.genre && <span className="text-white/40 select-none">·</span>}
-                <span className="text-slate-300">{durationDisplay}</span>
+                {(movie.ageRating || typeof movie.rating === 'number') && separator}
+                <span>{movie.genreLabel}</span>
               </>
             )}
-
-            {movie.ageRating && (
+            {movie.durationMinutes > 0 && (
               <>
-                <span className="text-white/40 select-none">·</span>
-                <AgeRatingBadge rating={movie.ageRating} size="sm" />
+                {separator}
+                <span className="text-slate-300">{movie.durationFormatted}</span>
               </>
             )}
-
-            {movie.languageLabel && (
+            {movie.language && (
               <>
-                <span className="text-white/40 select-none">·</span>
-                <span className="px-2 py-0.5 rounded bg-white/10 border border-white/15 text-[11px] font-bold uppercase tracking-wider text-slate-300">
-                  {movie.languageLabel}
-                </span>
+                {separator}
+                <span className="text-slate-300">{movie.languageLabel}</span>
               </>
             )}
           </div>
 
-          {/* Description */}
-          <p
-            className="text-xs sm:text-sm md:text-base text-slate-300 line-clamp-3 leading-relaxed mb-5 sm:mb-6 max-w-xl [text-shadow:_0_1px_3px_rgba(0,0,0,0.8)]"
-            style={getTextAnimation(360)}
-          >
-            {movie.description ||
-              'Experience high-definition projection, immersive Dolby Atmos sound, and seamless seat booking.'}
-          </p>
+          {movie.description && (
+            <p
+              className="text-sm md:text-base text-slate-300 line-clamp-3 leading-relaxed mb-6 max-w-xl [text-shadow:_0_1px_3px_rgba(0,0,0,0.8)]"
+              style={getTextAnimation(360)}
+            >
+              {movie.description}
+            </p>
+          )}
 
-          {/* Action Buttons */}
-          <div className="flex items-center gap-3.5 w-full" style={getTextAnimation(420)}>
-            {/* Primary Pill Button */}
+          <div className="flex flex-wrap items-center gap-3" style={getTextAnimation(420)}>
             <Link
-              to={`/movies/${movie.id}`}
-              className="inline-flex items-center justify-center gap-2 px-6 sm:px-7 py-3 min-h-[44px] rounded-full bg-brand hover:bg-brand-600 text-white font-bold text-xs sm:text-sm uppercase tracking-wider shadow-lg shadow-brand/30 hover:shadow-brand/50 hover:scale-[1.02] active:scale-95 transition-all duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              to={isNowShowing ? `/movies/${movie.id}#showtimes` : `/movies/${movie.id}`}
+              className="inline-flex items-center justify-center gap-2 px-6 sm:px-7 py-3 min-h-[44px] rounded-full bg-brand hover:bg-brand-600 text-white font-bold text-sm shadow-lg shadow-brand/30 hover:shadow-brand/50 hover:scale-[1.02] active:scale-95 transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
             >
               {isNowShowing ? (
                 <>
                   <Ticket className="w-4 h-4" />
-                  <span>Book Now</span>
+                  <span>Đặt vé ngay</span>
                 </>
               ) : (
                 <>
                   <Info className="w-4 h-4" />
-                  <span>View Details</span>
+                  <span>Xem chi tiết</span>
                 </>
               )}
             </Link>
 
-            {/* Round Play Button for Trailer */}
             {movie.trailerUrl && (
               <button
                 type="button"
-                onClick={(e) => {
-                  if (onWatchTrailer) {
-                    onWatchTrailer(movie, e.currentTarget);
-                  }
-                }}
-                aria-label={`Watch trailer for ${movie.title}`}
-                className="group/btn flex items-center justify-center w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-white/10 hover:bg-white/20 border border-white/20 backdrop-blur-md text-white transition-all duration-200 hover:scale-105 active:scale-95 shadow-lg shadow-black/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand cursor-pointer"
+                onClick={(e) => onWatchTrailer?.(movie, e.currentTarget)}
+                className="inline-flex items-center justify-center gap-2 px-5 sm:px-6 py-3 min-h-[44px] rounded-full bg-white/10 hover:bg-white/20 border border-white/25 backdrop-blur-md text-white font-semibold text-sm transition-all duration-200 hover:scale-[1.02] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand cursor-pointer"
               >
-                <Play className="w-4 h-4 sm:w-5 sm:h-5 fill-white text-white translate-x-0.5 group-hover/btn:scale-110 transition-transform" />
+                <Play className="w-4 h-4 fill-white" />
+                <span>Xem trailer</span>
               </button>
             )}
           </div>
         </div>
-
-        {/* Right: Sharp Poster Container (aspect-2/3, shrink-0, balanced width) */}
-        {hasPoster && (
-          <div
-            className="hidden lg:flex h-auto max-h-[440px] xl:max-h-[480px] aspect-[2/3] shrink-0 items-center justify-center pointer-events-none"
-            style={getPosterAnimationStyle()}
-          >
-            <img
-              src={movie.posterUrl!}
-              alt={movie.title}
-              loading={isFirstSlide ? 'eager' : 'lazy'}
-              className="w-full h-full object-cover rounded-2xl shadow-[0_0_40px_rgba(0,0,0,0.85),0_0_25px_rgba(229,9,20,0.25)] border border-white/10"
-            />
-          </div>
-        )}
       </div>
     </div>
   );

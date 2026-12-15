@@ -54,7 +54,7 @@ export const HeroSliderSkeleton: React.FC = () => {
 export const MovieDetailSkeleton: React.FC = () => {
   return (
     <div
-      aria-label="Loading movie"
+      aria-label="Đang tải phim"
       className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 pb-14 flex flex-col md:flex-row items-center md:items-start gap-8 lg:gap-12"
     >
       <div className="w-48 sm:w-56 md:w-64 lg:w-72 aspect-poster shrink-0 rounded-2xl bg-white/5 border border-white/10 animate-pulse" />

@@ -11,9 +11,9 @@ interface ErrorStateProps {
 }
 
 export const ErrorState: React.FC<ErrorStateProps> = ({
-  title = 'Connection Error',
-  message = 'Unable to connect to CineGo API server. Please check your backend connection or CORS settings.',
-  retryText = 'Retry Connection',
+  title = 'Lỗi kết nối',
+  message = 'Không kết nối được máy chủ CineGo. Vui lòng thử lại sau.',
+  retryText = 'Thử lại',
   onRetry,
   className,
 }) => {

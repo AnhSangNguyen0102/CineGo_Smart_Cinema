@@ -4,6 +4,7 @@ import { useCatalogFilters } from '../../hooks/useCatalogFilters';
 import { getMovies } from '../../api/catalog';
 import { Movie } from '../../types/movie';
 import { cn } from '../../utils/cn';
+import { tmdbImage } from '../../utils/tmdbImage';
 
 interface NavbarSearchProps {
   className?: string;
@@ -176,7 +177,7 @@ export const NavbarSearch: React.FC<NavbarSearchProps> = ({
             type="button"
             onClick={handleClear}
             className="absolute right-2.5 p-1 text-slate-400 hover:text-white rounded-full hover:bg-white/10 transition-colors"
-            aria-label="Clear search"
+            aria-label="Xoá tìm kiếm"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -187,7 +188,7 @@ export const NavbarSearch: React.FC<NavbarSearchProps> = ({
       {showDropdown && suggestions.length > 0 && (
         <div
           role="listbox"
-          aria-label="Search suggestions"
+          aria-label="Gợi ý tìm kiếm"
           className="absolute left-0 right-0 top-full mt-2 bg-[#070a1f]/95 backdrop-blur-2xl border border-white/15 rounded-2xl shadow-2xl overflow-hidden z-60 animate-fade-in"
         >
           <div className="p-1.5 space-y-1">
@@ -204,7 +205,7 @@ export const NavbarSearch: React.FC<NavbarSearchProps> = ({
                 <div className="w-9 h-12 rounded bg-black/40 overflow-hidden flex-shrink-0 border border-white/10">
                   {movie.posterUrl ? (
                     <img
-                      src={movie.posterUrl}
+                      src={tmdbImage(movie.posterUrl, 'w92')}
                       alt=""
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform"
                     />
@@ -221,8 +222,8 @@ export const NavbarSearch: React.FC<NavbarSearchProps> = ({
                     {movie.title}
                   </h4>
                   <div className="flex items-center gap-2 text-[11px] text-slate-400">
-                    {movie.genre && <span>{movie.genre}</span>}
-                    {movie.genre && movie.durationFormatted && <span>·</span>}
+                    {movie.genreLabel && <span>{movie.genreLabel}</span>}
+                    {movie.genreLabel && movie.durationFormatted && <span>·</span>}
                     {movie.durationFormatted && <span>{movie.durationFormatted}</span>}
                   </div>
                 </div>
@@ -241,7 +242,7 @@ export const NavbarSearch: React.FC<NavbarSearchProps> = ({
             }}
             className="w-full py-2.5 px-3 bg-white/5 border-t border-white/10 text-center text-xs font-semibold text-brand hover:text-brand-300 hover:bg-white/10 transition-colors block"
           >
-            See all results for "{inputValue}" →
+            Xem tất cả kết quả cho "{inputValue}" →
           </button>
         </div>
       )}

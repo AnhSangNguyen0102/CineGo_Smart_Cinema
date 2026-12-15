@@ -1,9 +1,10 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import (
     CheckConstraint,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -75,6 +76,9 @@ class Movie(Base):
     age_rating: Mapped[str | None] = mapped_column(String(20))
     trailer_url: Mapped[str | None] = mapped_column(String(2048))
     poster_url: Mapped[str | None] = mapped_column(String(2048))
+    backdrop_url: Mapped[str | None] = mapped_column(String(2048))
+    release_date: Mapped[date | None] = mapped_column(Date)
+    vote_average: Mapped[float | None] = mapped_column(Float)
     status: Mapped[str] = mapped_column(String(20), default="coming_soon", index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 

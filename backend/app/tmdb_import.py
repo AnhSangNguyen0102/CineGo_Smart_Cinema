@@ -10,6 +10,7 @@ import time
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import date
 from typing import Any, Protocol
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
@@ -28,6 +29,8 @@ from app.models import CastMember, Movie, MovieCast
 
 TMDB_API_BASE_URL = "https://api.themoviedb.org/3"
 TMDB_IMAGE_BASE_URL = "https://image.tmdb.org/t/p/w500"
+# Backdrops fill the full-width hero, so they use TMDB's 1280px rendition.
+TMDB_BACKDROP_BASE_URL = "https://image.tmdb.org/t/p/w1280"
 MAX_DISCOVER_PAGES = 500
 MAX_REQUEST_ATTEMPTS = 5
 logger = logging.getLogger("app.tmdb_import")
@@ -82,6 +85,9 @@ class MovieRecord:
     trailer_url: str | None
     poster_url: str | None
     cast: tuple[CastRecord, ...]
+    backdrop_url: str | None = None
+    release_date: date | None = None
+    vote_average: float | None = None
 
 
 @dataclass
@@ -281,6 +287,53 @@ def _get_age_rating(details: Mapping[str, Any], region: str | None) -> str | Non
     return min(candidates, key=lambda candidate: candidate[0])[1] if candidates else None
 
 
+def _parse_release_day(value: Any) -> date | None:
+    """Calendar day of a TMDB date ("2026-10-24" or "2026-10-24T00:00:00.000Z")."""
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str):
+        raise TMDBDataError("TMDB release date is not a string")
+    try:
+        return date.fromisoformat(value[:10])
+    except ValueError:
+        raise TMDBDataError(f"TMDB release date {value!r} is not a valid date") from None
+
+
+def _get_release_date(details: Mapping[str, Any], region: str | None) -> date | None:
+    """The region's theatrical release day when TMDB lists one, else the primary release day."""
+    if region is not None:
+        release_dates = details.get("release_dates", {})
+        results = release_dates.get("results", []) if isinstance(release_dates, dict) else []
+        region_data = next(
+            (item for item in results if isinstance(item, dict) and item.get("iso_3166_1") == region),
+            None,
+        )
+        dates = region_data.get("release_dates") if isinstance(region_data, dict) else None
+        if isinstance(dates, list):
+            # Type 3 is a full theatrical release, type 2 a limited one.
+            for release_type in (3, 2):
+                for release in dates:
+                    if isinstance(release, dict) and release.get("type") == release_type:
+                        day = _parse_release_day(release.get("release_date"))
+                        if day is not None:
+                            return day
+    return _parse_release_day(details.get("release_date"))
+
+
+def _get_vote_average(details: Mapping[str, Any]) -> float | None:
+    """Audience score out of 10, or None while nobody has voted."""
+    average = details.get("vote_average")
+    count = details.get("vote_count")
+    if average is None or type(count) is not int or count <= 0:
+        return None
+    if isinstance(average, bool) or not isinstance(average, (int, float)):
+        raise TMDBDataError("TMDB vote_average is not numeric")
+    score = float(average)
+    if not math.isfinite(score) or not 0 <= score <= 10:
+        raise TMDBDataError("TMDB vote_average is outside 0-10")
+    return round(score, 1)
+
+
 def _get_trailer_url(details: Mapping[str, Any]) -> str | None:
     videos = details.get("videos", {})
     if not isinstance(videos, dict):
@@ -388,6 +441,10 @@ def build_movie_record(
     poster_url = f"{TMDB_IMAGE_BASE_URL}{poster_path}" if poster_path else None
     if poster_path and not poster_path.startswith("/"):
         raise TMDBDataError("TMDB poster path is invalid")
+    backdrop_path = _text(details, "backdrop_path", max_length=2000)
+    if backdrop_path and not backdrop_path.startswith("/"):
+        raise TMDBDataError("TMDB backdrop path is invalid")
+    backdrop_url = f"{TMDB_BACKDROP_BASE_URL}{backdrop_path}" if backdrop_path else None
 
     return MovieRecord(
         tmdb_id=tmdb_id,
@@ -401,6 +458,9 @@ def build_movie_record(
         trailer_url=_get_trailer_url(details),
         poster_url=poster_url,
         cast=tuple(cast_members),
+        backdrop_url=backdrop_url,
+        release_date=_get_release_date(details, region),
+        vote_average=_get_vote_average(details),
     )
 
 
@@ -425,6 +485,9 @@ def store_movie(db: Session, record: MovieRecord) -> bool:
     movie.age_rating = record.age_rating
     movie.trailer_url = record.trailer_url
     movie.poster_url = record.poster_url
+    movie.backdrop_url = record.backdrop_url
+    movie.release_date = record.release_date
+    movie.vote_average = record.vote_average
     movie.casts = ", ".join(member.name for member in record.cast[:10]) or None
     db.flush()
 
@@ -544,6 +607,38 @@ def crawl_and_import(
     return summary
 
 
+def refresh_existing_movies(
+    session_factory: Callable[[], Session],
+    client: TMDBSource,
+    *,
+    language: str,
+    region: str | None,
+) -> ImportSummary:
+    """Re-fetch every movie already imported from TMDB, filling fields added since its import."""
+    with session_factory() as db:
+        tmdb_ids = db.scalars(
+            select(Movie.tmdb_id).where(Movie.tmdb_id.is_not(None)).order_by(Movie.tmdb_id)
+        ).all()
+    summary = ImportSummary()
+    for index, tmdb_id in enumerate(tmdb_ids, start=1):
+        try:
+            details = client.movie_details(tmdb_id, language)
+            credits = client.movie_credits(tmdb_id, language)
+            record = build_movie_record({"id": tmdb_id}, details, credits, region)
+        except (TMDBDataError, TMDBProviderError) as error:
+            # One removed or broken TMDB entry must not stop the refresh of the others.
+            logger.warning("Skipping TMDB movie %s: %s", tmdb_id, error)
+            summary.skipped += 1
+            continue
+        with session_factory() as db:
+            with db.begin():
+                store_movie(db, record)
+        summary.updated += 1
+        if index % 20 == 0:
+            logger.info("Refreshed %s of %s movies", index, len(tmdb_ids))
+    return summary
+
+
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Import TMDB discover movies and their cast into the CineGo database."
@@ -556,6 +651,11 @@ def _parse_args() -> argparse.Namespace:
         help="TMDB release region and age-rating source; use an empty string to disable (default: US)",
     )
     parser.add_argument("--sort-by", default="popularity.desc", help="TMDB discover sort order")
+    parser.add_argument(
+        "--refresh-existing",
+        action="store_true",
+        help="re-fetch every movie already in the database instead of discovering new ones",
+    )
     args = parser.parse_args()
     if not 1 <= args.pages <= MAX_DISCOVER_PAGES:
         parser.error(f"--pages must be between 1 and {MAX_DISCOVER_PAGES}")
@@ -595,14 +695,22 @@ def main() -> int:
         return 1
 
     try:
-        summary = crawl_and_import(
-            session_factory,
-            client,
-            pages=args.pages,
-            language=args.language,
-            region=args.region,
-            sort_by=args.sort_by,
-        )
+        if args.refresh_existing:
+            summary = refresh_existing_movies(
+                session_factory,
+                client,
+                language=args.language,
+                region=args.region,
+            )
+        else:
+            summary = crawl_and_import(
+                session_factory,
+                client,
+                pages=args.pages,
+                language=args.language,
+                region=args.region,
+                sort_by=args.sort_by,
+            )
     except (TMDBProviderError, SQLAlchemyError, ValueError):
         logger.exception("TMDB movie import failed")
         return 1

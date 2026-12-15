@@ -19,15 +19,15 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
   onAction,
   className,
 }) => {
-  let defaultTitle = 'No movies found';
-  let defaultDesc = 'Try adjusting your search query or selecting a different genre.';
-  let defaultAction = 'Clear all filters';
+  let defaultTitle = 'Không tìm thấy phim';
+  let defaultDesc = 'Thử đổi từ khoá tìm kiếm hoặc chọn thể loại khác.';
+  let defaultAction = 'Xoá bộ lọc';
   let Icon = SearchX;
 
   if (type === 'now_showing') {
-    defaultTitle = 'No movies are currently showing';
-    defaultDesc = 'We are updating our schedule. Check out upcoming movies in Coming Soon!';
-    defaultAction = 'Explore Coming Soon';
+    defaultTitle = 'Hiện chưa có phim đang chiếu';
+    defaultDesc = 'Lịch chiếu đang được cập nhật. Bạn xem trước các phim sắp chiếu nhé!';
+    defaultAction = 'Xem phim sắp chiếu';
     Icon = Film;
   }
 

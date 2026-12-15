@@ -173,3 +173,34 @@ def test_seed_demo_idempotency_and_reset() -> None:
         coming_soon = [m for m in all_movies if m.status == "coming_soon"]
         assert len(now_showing) == 2
         assert len(coming_soon) == 1
+
+
+def test_seed_demo_until_extends_showtimes_and_is_idempotent() -> None:
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
+
+    import pytest
+
+    from app.seed_demo import SLOT_TIMES
+
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    tomorrow_vn = (datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")) + timedelta(days=1)).date()
+
+    with Session(engine) as db:
+        db.add(Movie(title="Dune: Part Two", duration_minutes=166, status="now_showing"))
+        db.commit()
+
+        first = seed_demo(db, until=tomorrow_vn + timedelta(days=9))
+        db.commit()
+        halls = len(db.scalars(select(Hall)).all())
+        assert first["showtimes_created"] == halls * 10 * len(SLOT_TIMES)
+
+        # Extending later only adds the missing days.
+        second = seed_demo(db, until=tomorrow_vn + timedelta(days=11))
+        db.commit()
+        assert second["showtimes_created"] == halls * 2 * len(SLOT_TIMES)
+        assert second["showtimes_skipped"] == halls * 10 * len(SLOT_TIMES)
+
+        with pytest.raises(ValueError):
+            seed_demo(db, until=tomorrow_vn - timedelta(days=1))

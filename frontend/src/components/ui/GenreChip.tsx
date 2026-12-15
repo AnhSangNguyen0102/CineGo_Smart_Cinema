@@ -3,6 +3,8 @@ import { cn } from '../../utils/cn';
 
 interface GenreChipProps {
   genre: string;
+  /** Display text; defaults to `genre`. */
+  label?: string;
   isSelected?: boolean;
   onClick: (genre: string) => void;
   className?: string;
@@ -10,6 +12,7 @@ interface GenreChipProps {
 
 export const GenreChip: React.FC<GenreChipProps> = ({
   genre,
+  label,
   isSelected = false,
   onClick,
   className,
@@ -27,7 +30,7 @@ export const GenreChip: React.FC<GenreChipProps> = ({
         className
       )}
     >
-      {genre}
+      {label ?? genre}
     </button>
   );
 };
