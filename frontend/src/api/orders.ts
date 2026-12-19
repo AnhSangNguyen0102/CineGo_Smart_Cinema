@@ -70,6 +70,21 @@ export async function listFood(): Promise<FoodItem[]> {
   }));
 }
 
+function normalizeOrder(data: OrderResponse): OrderResponse {
+  return {
+    ...data,
+    subtotal: Number(data.subtotal),
+    discount: Number(data.discount),
+    total: Number(data.total),
+    items: (data.items || []).map((item) => ({
+      ...item,
+      unit_price: Number(item.unit_price),
+      amount: Number(item.amount),
+    })),
+    seat_ids: data.seat_ids || [],
+  };
+}
+
 /**
  * Create a new order with held seats, optional food items, and voucher.
  * Endpoint: POST /api/v1/orders
@@ -85,17 +100,18 @@ export async function createOrder(payload: OrderCreatePayload): Promise<OrderRes
   }
 
   const { data } = await apiClient.post<OrderResponse>('/orders', body);
-  return {
-    ...data,
-    subtotal: Number(data.subtotal),
-    discount: Number(data.discount),
-    total: Number(data.total),
-    items: (data.items || []).map((item) => ({
-      ...item,
-      unit_price: Number(item.unit_price),
-      amount: Number(item.amount),
-    })),
-  };
+  return normalizeOrder(data);
+}
+
+/**
+ * Retrieve the authenticated customer's order history, newest first.
+ * Endpoint: GET /api/v1/orders
+ */
+export async function listOrders(page = 1, pageSize = 20): Promise<OrderResponse[]> {
+  const { data } = await apiClient.get<OrderResponse[]>('/orders', {
+    params: { page, page_size: pageSize },
+  });
+  return (data || []).map(normalizeOrder);
 }
 
 export interface VoucherPreview {
@@ -120,17 +136,7 @@ export async function previewVoucher(code: string, subtotal: number): Promise<Vo
  */
 export async function getOrder(orderId: string): Promise<OrderResponse> {
   const { data } = await apiClient.get<OrderResponse>(`/orders/${orderId}`);
-  return {
-    ...data,
-    subtotal: Number(data.subtotal),
-    discount: Number(data.discount),
-    total: Number(data.total),
-    items: (data.items || []).map((item) => ({
-      ...item,
-      unit_price: Number(item.unit_price),
-      amount: Number(item.amount),
-    })),
-  };
+  return normalizeOrder(data);
 }
 
 /**

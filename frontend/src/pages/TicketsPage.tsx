@@ -1,8 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Ticket,
+  Receipt,
   Calendar,
   MapPin,
   QrCode,
@@ -150,17 +151,27 @@ export const TicketsPage: React.FC = () => {
             <div className="absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-cinema-dark" />
           </div>
 
-          <div className="relative z-10">
-            <span className="text-xs font-extrabold uppercase tracking-widest text-brand mb-1.5 block">
-              Vé & lịch sử
-            </span>
-            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black text-white tracking-tight">
-              Vé của tôi
-            </h1>
-            <p className="mt-1.5 text-xs sm:text-sm text-cinema-muted">
-              Quản lý các vé xem phim đã thanh toán và xuất trình mã QR tại cổng soát vé.
-            </p>
-            <div className="w-16 h-1 bg-gradient-to-r from-brand to-rose-400 rounded-full mt-3.5" />
+          <div className="relative z-10 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+            <div>
+              <span className="text-xs font-extrabold uppercase tracking-widest text-brand mb-1.5 block">
+                Vé & lịch sử
+              </span>
+              <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black text-white tracking-tight">
+                Vé của tôi
+              </h1>
+              <p className="mt-1.5 text-xs sm:text-sm text-cinema-muted">
+                Quản lý các vé xem phim đã thanh toán và xuất trình mã QR tại cổng soát vé.
+              </p>
+              <div className="w-16 h-1 bg-gradient-to-r from-brand to-rose-400 rounded-full mt-3.5" />
+            </div>
+
+            <Link
+              to="/orders"
+              className="inline-flex items-center gap-2 self-start sm:self-end px-4 py-2.5 min-h-[42px] rounded-full bg-white/5 hover:bg-white/10 border border-white/15 hover:border-white/30 text-xs font-semibold text-slate-200 hover:text-white transition-colors"
+            >
+              <Receipt className="w-4 h-4 text-brand" />
+              <span>Lịch sử đơn hàng</span>
+            </Link>
           </div>
         </div>
 
