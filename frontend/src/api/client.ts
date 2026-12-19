@@ -63,7 +63,10 @@ apiClient.interceptors.response.use(
       errorMessage = error.message;
     }
 
-    return Promise.reject(new Error(errorMessage));
+    // Keep the HTTP status and response so callers can react to specific codes (404, 409, 422...)
+    return Promise.reject(
+      Object.assign(new Error(errorMessage), { status: error.response?.status, response: error.response })
+    );
   }
 );
 

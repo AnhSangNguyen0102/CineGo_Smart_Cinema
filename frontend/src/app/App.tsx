@@ -8,7 +8,9 @@ import RegisterPage from '../pages/RegisterPage';
 import TicketsPage from '../pages/TicketsPage';
 import SeatSelectionPage from '../pages/SeatSelectionPage';
 import CheckoutPage from '../pages/CheckoutPage';
+import StaffCheckInPage from '../pages/StaffCheckInPage';
 import ProtectedRoute from '../components/auth/ProtectedRoute';
+import RoleRoute from '../components/auth/RoleRoute';
 import AuthInitializer from '../components/auth/AuthInitializer';
 import ScrollToHash from './ScrollToHash';
 
@@ -53,6 +55,14 @@ export const App: React.FC = () => {
                 <ProtectedRoute>
                   <CheckoutPage />
                 </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/staff/check-in"
+              element={
+                <RoleRoute roles={['staff', 'admin']}>
+                  <StaffCheckInPage />
+                </RoleRoute>
               }
             />
             <Route path="/movies/:id" element={<MovieDetailPage />} />

@@ -451,6 +451,48 @@ def test_tickets_endpoints_include_poster_url() -> None:
         assert "poster_url" in detail_data
         assert detail_data["poster_url"] == sample_poster
         assert detail_data["ticket_code"] == ticket_code
+        qr_token = detail_data["qr_token"]
+
+        # Staff check-in: customers are refused
+        assert client.post("/api/v1/staff/check-in", json={"qr_token": qr_token}, headers=auth_headers).status_code == 403
+
+        staff_email = f"staff-{uuid.uuid4().hex[:8]}@example.com"
+        with SessionLocal() as db:
+            db.add(
+                User(
+                    full_name="Gate Staff",
+                    email=staff_email,
+                    password_hash=hash_password("StaffPassword123"),
+                    role="staff",
+                    status="active",
+                )
+            )
+            db.commit()
+        staff_login = client.post("/api/v1/auth/login", json={"email": staff_email, "password": "StaffPassword123"})
+        staff_headers = {"Authorization": f"Bearer {staff_login.json()['access_token']}"}
+
+        first = client.post("/api/v1/staff/check-in", json={"qr_token": qr_token}, headers=staff_headers)
+        assert first.status_code == 200
+        assert first.json()["result"] == "checked_in"
+        assert first.json()["seat_label"] == "C7"
+        assert first.json()["hall_name"] == "Hall 1"
+        assert first.json()["cinema_name"] is not None
+
+        # Typed ticket code (any case) finds the same ticket, which is now used
+        again = client.post(
+            "/api/v1/staff/check-in", json={"ticket_code": ticket_code.lower()}, headers=staff_headers
+        )
+        assert again.status_code == 200
+        assert again.json()["result"] == "already_used"
+
+        assert (
+            client.post("/api/v1/staff/check-in", json={"ticket_code": "TK-NOPE1234"}, headers=staff_headers).status_code
+            == 404
+        )
+        both = client.post(
+            "/api/v1/staff/check-in", json={"qr_token": qr_token, "ticket_code": ticket_code}, headers=staff_headers
+        )
+        assert both.status_code == 422
 
 
 
