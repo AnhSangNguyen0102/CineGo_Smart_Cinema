@@ -14,6 +14,7 @@ export const LoginPage: React.FC = () => {
   const [searchParams] = useSearchParams();
   const storeLogin = useAuthStore((state) => state.login);
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  const user = useAuthStore((state) => state.user);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -32,7 +33,9 @@ export const LoginPage: React.FC = () => {
     !rawRedirect.startsWith('/login') &&
     !rawRedirect.startsWith('/register')
       ? rawRedirect
-      : '/';
+      : user?.role === 'staff'
+        ? '/staff/check-in'
+        : '/';
 
   // If already logged in, navigate away
   React.useEffect(() => {
@@ -85,7 +88,9 @@ export const LoginPage: React.FC = () => {
       if (message.includes('Invalid email or password')) {
         setServerError('Email hoặc mật khẩu không đúng.');
       } else if (message.includes('Too many failed attempts')) {
-        setServerError('Tài khoản tạm khoá do đăng nhập sai 5 lần liên tiếp. Vui lòng thử lại sau 15 phút.');
+        setServerError(
+          'Tài khoản tạm khoá do đăng nhập sai 5 lần liên tiếp. Vui lòng thử lại sau 15 phút.'
+        );
       } else {
         setServerError(message);
       }
@@ -108,7 +113,10 @@ export const LoginPage: React.FC = () => {
         <div className="w-full max-w-md rounded-card bg-cinema-card/85 border border-cinema-border/90 backdrop-blur-xl p-6 sm:p-8 shadow-2xl shadow-black/80">
           {/* Header */}
           <div className="text-center mb-6">
-            <Link to="/" className="inline-block mb-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded-btn">
+            <Link
+              to="/"
+              className="inline-block mb-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded-btn"
+            >
               <CineGoLogo className="h-10 w-auto mx-auto" />
             </Link>
             <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
@@ -141,7 +149,10 @@ export const LoginPage: React.FC = () => {
           <form onSubmit={handleSubmit} noValidate className="space-y-4">
             {/* Email Field */}
             <div>
-              <label htmlFor="login-email" className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
+              <label
+                htmlFor="login-email"
+                className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5"
+              >
                 Email
               </label>
               <div className="relative">
@@ -156,7 +167,8 @@ export const LoginPage: React.FC = () => {
                   value={email}
                   onChange={(e) => {
                     setEmail(e.target.value);
-                    if (fieldErrors.email) setFieldErrors((prev) => ({ ...prev, email: undefined }));
+                    if (fieldErrors.email)
+                      setFieldErrors((prev) => ({ ...prev, email: undefined }));
                   }}
                   placeholder="your.email@example.com"
                   className={`w-full pl-10 pr-4 py-2.5 rounded-btn bg-[#070a1f]/70 border text-sm text-white placeholder-cinema-muted/50 focus:outline-none focus:ring-2 transition-all ${
@@ -173,7 +185,10 @@ export const LoginPage: React.FC = () => {
 
             {/* Password Field */}
             <div>
-              <label htmlFor="login-password" className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
+              <label
+                htmlFor="login-password"
+                className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5"
+              >
                 Mật khẩu
               </label>
               <div className="relative">
@@ -188,7 +203,8 @@ export const LoginPage: React.FC = () => {
                   value={password}
                   onChange={(e) => {
                     setPassword(e.target.value);
-                    if (fieldErrors.password) setFieldErrors((prev) => ({ ...prev, password: undefined }));
+                    if (fieldErrors.password)
+                      setFieldErrors((prev) => ({ ...prev, password: undefined }));
                   }}
                   placeholder="••••••••"
                   className={`w-full pl-10 pr-11 py-2.5 rounded-btn bg-[#070a1f]/70 border text-sm text-white placeholder-cinema-muted/50 focus:outline-none focus:ring-2 transition-all ${

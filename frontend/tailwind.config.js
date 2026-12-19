@@ -56,11 +56,17 @@ export default {
       animation: {
         'pulse-subtle': 'pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite',
         'fade-in': 'fadeIn 300ms ease-in-out',
+        'scan-line': 'scanLine 2.2s ease-in-out infinite alternate',
       },
       keyframes: {
         fadeIn: {
           '0%': { opacity: '0', transform: 'translateY(6px)' },
           '100%': { opacity: '1', transform: 'translateY(0)' },
+        },
+        // Sweeps the QR aiming frame (top 14% to bottom 86% of a square box)
+        scanLine: {
+          '0%': { top: '14%' },
+          '100%': { top: '86%' },
         },
       },
     },

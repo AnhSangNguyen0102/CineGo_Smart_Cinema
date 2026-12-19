@@ -16,6 +16,7 @@
     "canvas-confetti": "1.9.3",
     "clsx": "2.1.1",
     "html5-qrcode": "2.3.8",
+    "jsqr": "^1.4.0",
     "lucide-react": "0.468.0",
     "msw": "2.7.0",
     "qrcode.react": "4.1.0",

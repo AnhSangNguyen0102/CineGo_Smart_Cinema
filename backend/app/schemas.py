@@ -266,8 +266,17 @@ class TicketOut(BaseModel):
 
 
 class CheckInRequest(BaseModel):
-    qr_token: str = Field(min_length=50, max_length=256)
+    """Either the signed QR token (scanned) or the ticket code (typed by staff when the QR cannot be read)."""
+
+    qr_token: str | None = Field(default=None, min_length=50, max_length=256)
+    ticket_code: str | None = Field(default=None, min_length=4, max_length=40)
     showtime_id: uuid.UUID | None = None
+
+    @model_validator(mode="after")
+    def require_one_identifier(self) -> "CheckInRequest":
+        if (self.qr_token is None) == (self.ticket_code is None):
+            raise ValueError("Provide exactly one of qr_token or ticket_code")
+        return self
 
 
 class CheckInOut(BaseModel):
@@ -277,6 +286,9 @@ class CheckInOut(BaseModel):
     showtime_start: datetime
     seat_label: str
     checked_in_at: datetime
+    cinema_name: str | None = None
+    hall_name: str | None = None
+    seat_type: str | None = None
 
 
 class AdminMovieCreate(BaseModel):

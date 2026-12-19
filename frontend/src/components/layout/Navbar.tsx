@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useLocation, Link, useNavigate } from 'react-router-dom';
-import { User, Menu, X, Search, ChevronDown, Ticket, LogOut } from 'lucide-react';
+import { User, Menu, X, Search, ChevronDown, Ticket, LogOut, ScanLine } from 'lucide-react';
 import CineGoLogo from '../CineGoLogo';
 import NavbarSearch from './NavbarSearch';
 import NavbarCinemaSelect from './NavbarCinemaSelect';
@@ -21,6 +21,7 @@ export const Navbar: React.FC<NavbarProps> = () => {
   const userMenuRef = useRef<HTMLDivElement>(null);
 
   const { user, isAuthenticated, logout: storeLogout } = useAuthStore();
+  const isStaff = user?.role === 'staff' || user?.role === 'admin';
 
   // On other pages the Discover section lives on Home.
   const isHome = useLocation().pathname === '/';
@@ -115,7 +116,10 @@ export const Navbar: React.FC<NavbarProps> = () => {
             <NavbarCinemaSelect className="hidden md:block" />
 
             {/* Desktop Navigation Links */}
-            <nav className="hidden lg:flex items-center gap-5 xl:gap-6 shrink-0" aria-label="Điều hướng chính">
+            <nav
+              className="hidden lg:flex items-center gap-5 xl:gap-6 shrink-0"
+              aria-label="Điều hướng chính"
+            >
               {tabLinks.map(({ tab, label }) => (
                 <a
                   key={tab}
@@ -190,6 +194,16 @@ export const Navbar: React.FC<NavbarProps> = () => {
                           <Ticket className="w-3.5 h-3.5 text-brand" />
                           <span>Vé của tôi</span>
                         </Link>
+                        {isStaff && (
+                          <Link
+                            to="/staff/check-in"
+                            onClick={() => setUserMenuOpen(false)}
+                            className="flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-slate-200 hover:text-white hover:bg-white/10 transition-colors"
+                          >
+                            <ScanLine className="w-3.5 h-3.5 text-brand" />
+                            <span>Soát vé</span>
+                          </Link>
+                        )}
                       </div>
 
                       <div className="border-t border-white/10 pt-1">
@@ -288,6 +302,16 @@ export const Navbar: React.FC<NavbarProps> = () => {
                   <Ticket className="w-4 h-4 text-brand" />
                   <span>Vé của tôi</span>
                 </Link>
+                {isStaff && (
+                  <Link
+                    to="/staff/check-in"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex items-center gap-2 px-3 py-2.5 text-sm font-semibold rounded-btn bg-cinema-surface text-cinema-text border border-cinema-border hover:bg-cinema-hover"
+                  >
+                    <ScanLine className="w-4 h-4 text-brand" />
+                    <span>Soát vé</span>
+                  </Link>
+                )}
                 <button
                   type="button"
                   onClick={handleLogout}
