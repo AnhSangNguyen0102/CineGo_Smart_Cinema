@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useLocation, Link, useNavigate } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { User, Menu, X, Search, ChevronDown, Ticket, Receipt, LogOut, ScanLine } from 'lucide-react';
 import CineGoLogo from '../CineGoLogo';
 import NavbarSearch from './NavbarSearch';
@@ -7,6 +8,7 @@ import NavbarCinemaSelect from './NavbarCinemaSelect';
 import { useAuthStore } from '../../store/authStore';
 import { logout as apiLogout } from '../../api/auth';
 import { cn } from '../../utils/cn';
+import { clearCustomerQueryCache } from '../../utils/customerCache';
 import { useCatalogFilters } from '../../hooks/useCatalogFilters';
 import { MovieStatus } from '../../types/movie';
 
@@ -16,6 +18,7 @@ interface NavbarProps {
 
 export const Navbar: React.FC<NavbarProps> = () => {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const userMenuRef = useRef<HTMLDivElement>(null);
@@ -84,6 +87,7 @@ export const Navbar: React.FC<NavbarProps> = () => {
     } catch {
       // safe fallback
     } finally {
+      clearCustomerQueryCache(queryClient);
       storeLogout();
       navigate('/');
     }

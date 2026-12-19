@@ -29,6 +29,8 @@ import {
   formatVietnamTicketDate,
 } from '../utils/formatters';
 import { describeUpcoming, isTicketHistory, shortTicketCode } from '../utils/tickets';
+import { myTicketsQueryKey } from '../utils/customerCache';
+import { useAuthStore } from '../store/authStore';
 import { cn } from '../utils/cn';
 import { tmdbImage } from '../utils/tmdbImage';
 
@@ -68,6 +70,7 @@ const TAB_LABELS: Record<TicketTab, string> = {
 
 export const TicketsPage: React.FC = () => {
   const navigate = useNavigate();
+  const userId = useAuthStore((s) => s.user?.id ?? null);
   const [searchParams] = useSearchParams();
   const [selectedTicketCode, setSelectedTicketCode] = useState<string | null>(null);
   const [isBannerDismissed, setIsBannerDismissed] = useState(false);
@@ -90,7 +93,7 @@ export const TicketsPage: React.FC = () => {
     isError,
     refetch,
   } = useQuery<TicketItem[]>({
-    queryKey: ['my-tickets'],
+    queryKey: myTicketsQueryKey(userId),
     queryFn: () => getMyTickets(1, 50),
     staleTime: 30 * 1000,
   });

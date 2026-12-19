@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
 import {
@@ -39,6 +39,8 @@ import {
   isOrderActionable,
   OrderStatusFilter,
 } from '../utils/orders';
+import { myOrdersQueryKey } from '../utils/customerCache';
+import { useAuthStore } from '../store/authStore';
 import { cn } from '../utils/cn';
 
 const PAGE_SIZE = 20;
@@ -68,8 +70,14 @@ function getOrderStatusIcon(status: OrderResponse['order_status']) {
 
 export const OrdersPage: React.FC = () => {
   const navigate = useNavigate();
+  const userId = useAuthStore((s) => s.user?.id ?? null);
   const [page, setPage] = useState(1);
   const [filter, setFilter] = useState<OrderStatusFilter>('all');
+
+  useEffect(() => {
+    setPage(1);
+    setFilter('all');
+  }, [userId]);
 
   const {
     data: orders = [],
@@ -78,8 +86,9 @@ export const OrdersPage: React.FC = () => {
     isFetching,
     refetch,
   } = useQuery<OrderResponse[]>({
-    queryKey: ['my-orders', page, PAGE_SIZE],
+    queryKey: myOrdersQueryKey(userId, page, PAGE_SIZE),
     queryFn: () => listOrders(page, PAGE_SIZE),
+    enabled: Boolean(userId),
     staleTime: 30 * 1000,
   });
 
@@ -133,8 +142,7 @@ export const OrdersPage: React.FC = () => {
   const hasNextPage = orders.length === PAGE_SIZE;
 
   const goToPage = (nextPage: number) => {
-    setPage(nextPage);
-    setFilter('all');
+    setPage(Math.max(1, nextPage));
   };
 
   return (
@@ -186,7 +194,7 @@ export const OrdersPage: React.FC = () => {
           </div>
         </div>
 
-        {isLoading ? (
+        {isLoading || !userId ? (
           <div className="space-y-4 animate-pulse" aria-label="Đang tải đơn hàng">
             {Array.from({ length: 4 }).map((_, idx) => (
               <div
@@ -229,7 +237,7 @@ export const OrdersPage: React.FC = () => {
             <div
               role="tablist"
               aria-label="Lọc trạng thái đơn hàng"
-              className="flex gap-1 border-b border-white/10 mb-6 overflow-x-auto no-scrollbar"
+              className="flex gap-1 border-b border-white/10 mb-3 overflow-x-auto no-scrollbar"
             >
               {FILTER_TABS.map(({ key, label }) => (
                 <button
@@ -260,16 +268,40 @@ export const OrdersPage: React.FC = () => {
               ))}
             </div>
 
+            {showPagination ? (
+              <p className="mb-5 text-xs text-cinema-muted">
+                Bộ lọc và số đếm đang áp dụng cho các đơn hàng trên trang {page}.
+              </p>
+            ) : (
+              <div className="mb-3" />
+            )}
+
             {visibleOrders.length === 0 ? (
               <div className="py-16 text-center text-sm text-cinema-muted rounded-2xl bg-[#101426]/50 border border-white/10">
-                <p>Không có đơn hàng nào ở trạng thái này.</p>
-                <button
-                  type="button"
-                  onClick={() => setFilter('all')}
-                  className="mt-3 text-brand font-semibold hover:underline cursor-pointer"
-                >
-                  Xem tất cả đơn hàng
-                </button>
+                <p>
+                  {showPagination
+                    ? `Không có đơn hàng nào ở trạng thái này trên trang ${page}.`
+                    : 'Không có đơn hàng nào ở trạng thái này.'}
+                </p>
+                <div className="mt-3 flex flex-wrap items-center justify-center gap-4">
+                  <button
+                    type="button"
+                    onClick={() => setFilter('all')}
+                    className="text-brand font-semibold hover:underline cursor-pointer"
+                  >
+                    {showPagination ? 'Xem tất cả trên trang này' : 'Xem tất cả đơn hàng'}
+                  </button>
+                  {hasNextPage && (
+                    <button
+                      type="button"
+                      disabled={isFetching}
+                      onClick={() => goToPage(page + 1)}
+                      className="text-slate-200 font-semibold hover:text-white hover:underline cursor-pointer disabled:opacity-50"
+                    >
+                      Kiểm tra trang sau
+                    </button>
+                  )}
+                </div>
               </div>
             ) : (
               <div className={cn('space-y-4', isFetching && 'opacity-70 transition-opacity')}>
@@ -284,13 +316,23 @@ export const OrdersPage: React.FC = () => {
                   const showtime = showtimeMap.get(order.showtime_id);
                   const showtimeDate = showtime ? formatVietnamTicketDate(showtime.start_at) : null;
 
-                  // Concise food summary for cards that include concessions
-                  const foodNames = order.items
-                    .map((item) => {
-                      const matched = foodMap.get(item.ref_id);
-                      return matched ? `${item.quantity}× ${matched.name}` : null;
-                    })
-                    .filter((name): name is string => Boolean(name));
+                  // Concise food summary that never silently omits inactive/out-of-stock items
+                  const matchedFoodNames: string[] = [];
+                  let unmatchedFoodCount = 0;
+                  for (const item of order.items) {
+                    const matched = foodMap.get(item.ref_id);
+                    if (matched) {
+                      matchedFoodNames.push(`${item.quantity}× ${matched.name}`);
+                    } else {
+                      unmatchedFoodCount += item.quantity;
+                    }
+                  }
+                  const foodSummary =
+                    matchedFoodNames.length === 0
+                      ? `${breakdown.foodItemCount} món bắp nước`
+                      : unmatchedFoodCount > 0
+                        ? `${matchedFoodNames.join(', ')} + ${unmatchedFoodCount} món khác`
+                        : matchedFoodNames.join(', ');
 
                   return (
                     <article
@@ -362,22 +404,24 @@ export const OrdersPage: React.FC = () => {
                             </div>
                           ) : (
                             <h2 className="text-sm font-bold text-slate-200">
-                              Đơn đặt vé xem phim ({breakdown.seatCount} ghế)
+                              {breakdown.seatCount > 0
+                                ? `Đơn đặt vé xem phim (${breakdown.seatCount} ghế)`
+                                : 'Đơn đặt vé xem phim'}
                             </h2>
                           )}
 
                           <div className="flex flex-wrap items-center gap-2 text-xs">
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 text-slate-200">
-                              <Armchair className="w-3.5 h-3.5 text-brand" />
-                              {breakdown.seatCount} ghế
-                            </span>
+                            {breakdown.seatCount > 0 && (
+                              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 text-slate-200">
+                                <Armchair className="w-3.5 h-3.5 text-brand" />
+                                {breakdown.seatCount} ghế
+                              </span>
+                            )}
 
                             {breakdown.foodItemCount > 0 && (
                               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 text-slate-200">
                                 <Popcorn className="w-3.5 h-3.5 text-amber-300" />
-                                {foodNames.length > 0
-                                  ? foodNames.join(', ')
-                                  : `${breakdown.foodItemCount} món bắp nước`}
+                                {foodSummary}
                               </span>
                             )}
 
@@ -436,7 +480,7 @@ export const OrdersPage: React.FC = () => {
               >
                 <button
                   type="button"
-                  disabled={page <= 1}
+                  disabled={page <= 1 || isFetching}
                   onClick={() => goToPage(page - 1)}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/5 hover:bg-white/10 border border-white/15 text-xs font-semibold text-slate-200 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer transition-colors"
                 >
@@ -448,7 +492,7 @@ export const OrdersPage: React.FC = () => {
                 </span>
                 <button
                   type="button"
-                  disabled={!hasNextPage}
+                  disabled={!hasNextPage || isFetching}
                   onClick={() => goToPage(page + 1)}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-white/5 hover:bg-white/10 border border-white/15 text-xs font-semibold text-slate-200 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer transition-colors"
                 >

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertCircle,
   ArrowLeft,
@@ -53,6 +53,7 @@ function generateIdempotencyKey(): string {
 
 export const CheckoutPage: React.FC = () => {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { showtime, selectedSeats, holdIds, expiresAt, reset } = useBookingStore();
 
   // Wait for persist rehydration before deciding whether to redirect
@@ -299,6 +300,7 @@ export const CheckoutPage: React.FC = () => {
         voucher_code: appliedVoucher?.code,
       });
       setConfirmedOrder(order);
+      void queryClient.invalidateQueries({ queryKey: ['my-orders'] });
       // Fresh idempotency key for this newly created order
       idempotencyKeyRef.current = generateIdempotencyKey();
       return order;
@@ -350,6 +352,9 @@ export const CheckoutPage: React.FC = () => {
       });
 
       if (res.status === 'succeeded') {
+        void queryClient.invalidateQueries({ queryKey: ['my-orders'] });
+        void queryClient.invalidateQueries({ queryKey: ['order-detail'] });
+        void queryClient.invalidateQueries({ queryKey: ['my-tickets'] });
         leavingRef.current = true;
         reset();
         const ticketCodesParam = res.ticket_codes?.length
@@ -357,6 +362,8 @@ export const CheckoutPage: React.FC = () => {
           : '';
         navigate(`/tickets${ticketCodesParam}`, { replace: true });
       } else {
+        void queryClient.invalidateQueries({ queryKey: ['my-orders'] });
+        void queryClient.invalidateQueries({ queryKey: ['order-detail'] });
         idempotencyKeyRef.current = generateIdempotencyKey();
         setPaymentError(
           'Giao dịch không thành công (mô phỏng thất bại). Vui lòng thử lại hoặc chọn phương thức khác.'
@@ -392,6 +399,8 @@ export const CheckoutPage: React.FC = () => {
     try {
       if (confirmedOrder) {
         await cancelOrder(confirmedOrder.id);
+        void queryClient.invalidateQueries({ queryKey: ['my-orders'] });
+        void queryClient.invalidateQueries({ queryKey: ['order-detail'] });
       } else if (holdIds.length > 0) {
         await Promise.allSettled(holdIds.map((id) => releaseHold(id)));
       }

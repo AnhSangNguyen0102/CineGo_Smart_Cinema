@@ -70,15 +70,20 @@ export interface OrderBreakdown {
   seatsTotal: number;
 }
 
+function safeNumber(value: unknown): number {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : 0;
+}
+
 /**
  * Compute seat & concession subtotals from an OrderOut payload.
  * Order items returned by the API are concessions; seats make up the remainder of subtotal.
  */
 export function computeOrderBreakdown(order: OrderResponse): OrderBreakdown {
   const foodItems = order.items || [];
-  const foodTotal = foodItems.reduce((sum, item) => sum + Number(item.amount || 0), 0);
-  const foodItemCount = foodItems.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
-  const seatsTotal = Math.max(0, Number(order.subtotal || 0) - foodTotal);
+  const foodTotal = foodItems.reduce((sum, item) => sum + safeNumber(item.amount), 0);
+  const foodItemCount = foodItems.reduce((sum, item) => sum + safeNumber(item.quantity), 0);
+  const seatsTotal = Math.max(0, safeNumber(order.subtotal) - foodTotal);
   const seatCount = (order.seat_ids || []).length;
   return { seatCount, foodItemCount, foodTotal, seatsTotal };
 }
@@ -118,6 +123,14 @@ export function describeOrderActionError(
   if (status === 401) {
     return 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.';
   }
+  if (status === 403) {
+    return 'Tài khoản của bạn không có quyền thực hiện thao tác này.';
+  }
+  if (typeof status === 'number' && status >= 500) {
+    return action === 'pay'
+      ? 'Máy chủ gặp sự cố khi xử lý thanh toán. Bấm "Thanh toán ngay" để gửi lại an toàn.'
+      : 'Máy chủ đang gặp sự cố. Vui lòng thử lại sau giây lát.';
+  }
   if (status === 409) {
     if (lower.includes('seat hold expired')) {
       return 'Thời gian giữ ghế đã hết hạn. Vui lòng hủy đơn này và chọn lại ghế.';
@@ -145,6 +158,9 @@ export function describeOrderActionError(
     }
     if (lower.includes('idempotency')) {
       return 'Yêu cầu thanh toán bị trùng lặp. Vui lòng thử lại.';
+    }
+    if (lower.includes('refresh the order')) {
+      return 'Không thể hoàn tất thanh toán. Vui lòng tải lại đơn hàng và thử lại.';
     }
   }
 

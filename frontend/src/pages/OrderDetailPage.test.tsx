@@ -5,9 +5,12 @@ import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/re
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import OrderDetailPage from './OrderDetailPage';
+import AuthInitializer from '../components/auth/AuthInitializer';
+import { useAuthStore } from '../store/authStore';
 import * as ordersApi from '../api/orders';
 import * as bookingApi from '../api/booking';
 import * as catalogApi from '../api/catalog';
+import * as authApi from '../api/auth';
 
 vi.mock('../components/effects/AmbientEffects', () => ({ default: () => null }));
 vi.mock('../components/layout/Navbar', () => ({ default: () => null }));
@@ -28,23 +31,55 @@ vi.mock('../api/catalog', () => ({
   getShowtimes: vi.fn(),
 }));
 
-function renderOrderDetail(orderId = 'ord-1') {
-  const queryClient = new QueryClient({
-    defaultOptions: {
-      queries: { retry: false, gcTime: 0 },
-    },
-  });
-  return render(
-    <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={[`/orders/${orderId}`]}>
-        <Routes>
-          <Route path="/orders/:orderId" element={<OrderDetailPage />} />
-          <Route path="/tickets" element={<div>Tickets Destination</div>} />
-          <Route path="/orders" element={<div>Orders List Destination</div>} />
-        </Routes>
-      </MemoryRouter>
-    </QueryClientProvider>
+vi.mock('../api/auth', () => ({
+  me: vi.fn(),
+}));
+
+const userA = {
+  id: 'user-a',
+  full_name: 'Customer A',
+  email: 'a@example.com',
+  phone: null,
+  role: 'customer' as const,
+  status: 'active',
+  created_at: '2026-11-01T00:00:00Z',
+};
+
+const userB = {
+  id: 'user-b',
+  full_name: 'Customer B',
+  email: 'b@example.com',
+  phone: null,
+  role: 'customer' as const,
+  status: 'active',
+  created_at: '2026-11-02T00:00:00Z',
+};
+
+function renderOrderDetail(orderId = 'ord-1', queryClient?: QueryClient, withAuthInit = false) {
+  const client =
+    queryClient ??
+    new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, gcTime: 0 },
+      },
+    });
+  const content = (
+    <MemoryRouter initialEntries={[`/orders/${orderId}`]}>
+      <Routes>
+        <Route path="/orders/:orderId" element={<OrderDetailPage />} />
+        <Route path="/tickets" element={<div>Tickets Destination</div>} />
+        <Route path="/orders" element={<div>Orders List Destination</div>} />
+      </Routes>
+    </MemoryRouter>
   );
+  return {
+    queryClient: client,
+    ...render(
+      <QueryClientProvider client={client}>
+        {withAuthInit ? <AuthInitializer>{content}</AuthInitializer> : content}
+      </QueryClientProvider>
+    ),
+  };
 }
 
 const confirmedOrder: ordersApi.OrderResponse = {
@@ -80,7 +115,14 @@ const pendingOrder: ordersApi.OrderResponse = {
 
 describe('OrderDetailPage', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
+    useAuthStore.getState().login({
+      access_token: 'token-a',
+      token_type: 'bearer',
+      expires_in: 1800,
+      user: userA,
+    });
+    vi.mocked(authApi.me).mockResolvedValue(userA);
     vi.mocked(bookingApi.getSeatMap).mockResolvedValue({
       showtime_id: 'st-1',
       hold_expires_in_minutes: 5,
@@ -117,6 +159,7 @@ describe('OrderDetailPage', () => {
   });
 
   afterEach(() => {
+    useAuthStore.getState().logout();
     cleanup();
   });
 
@@ -234,5 +277,134 @@ describe('OrderDetailPage', () => {
     ).toBeDefined();
     expect(await screen.findByText('Đã hủy')).toBeDefined();
     expect(screen.queryByRole('button', { name: /Thanh toán ngay/ })).toBeNull();
+  });
+
+  it('preserves idempotency key on 5xx errors and rotates key + refreshes status when payment fails', async () => {
+    vi.mocked(ordersApi.getOrder)
+      .mockResolvedValueOnce(pendingOrder)
+      .mockResolvedValueOnce(pendingOrder)
+      .mockResolvedValueOnce({ ...pendingOrder, payment_status: 'failed' });
+    vi.mocked(ordersApi.payOrder)
+      .mockRejectedValueOnce({ response: { status: 503, data: { detail: 'Service unavailable' } } })
+      .mockResolvedValueOnce({
+        payment_id: 'pay-failed',
+        order_id: 'ord-pending',
+        status: 'failed',
+        amount: 240000,
+        ticket_codes: [],
+        qr_tokens: [],
+      })
+      .mockResolvedValueOnce({
+        payment_id: 'pay-ok',
+        order_id: 'ord-pending',
+        status: 'succeeded',
+        amount: 240000,
+        ticket_codes: ['TK_1'],
+        qr_tokens: ['qr-1'],
+      });
+
+    renderOrderDetail('ord-pending');
+    await screen.findByText('CGPENDING9999999');
+
+    // 1st attempt: 503 should keep idempotency key
+    fireEvent.click(screen.getByRole('button', { name: /Thanh toán ngay/ }));
+    expect(await screen.findByText(/Máy chủ gặp sự cố khi xử lý thanh toán/)).toBeDefined();
+
+    // 2nd attempt: returns failed payment -> updates status badge and rotates key
+    fireEvent.click(screen.getByRole('button', { name: /Thanh toán ngay/ }));
+    expect(await screen.findByText(/Giao dịch không thành công/)).toBeDefined();
+    expect(await screen.findByText('Thanh toán thất bại')).toBeDefined();
+
+    // 3rd attempt: succeeds with a fresh rotated key
+    fireEvent.click(screen.getByRole('button', { name: /Thanh toán ngay/ }));
+    expect(await screen.findByText('Tickets Destination')).toBeDefined();
+
+    const [firstCall, secondCall, thirdCall] = vi.mocked(ordersApi.payOrder).mock.calls;
+    expect(secondCall[1].idempotency_key).toBe(firstCall[1].idempotency_key);
+    expect(thirdCall[1].idempotency_key).not.toBe(secondCall[1].idempotency_key);
+  });
+
+  it('prevents concurrent duplicate payment requests on rapid double-click', async () => {
+    let resolvePayment!: (value: ordersApi.PaymentResponse) => void;
+    vi.mocked(ordersApi.getOrder).mockResolvedValue(pendingOrder);
+    vi.mocked(ordersApi.payOrder).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolvePayment = resolve;
+        })
+    );
+
+    renderOrderDetail('ord-pending');
+    await screen.findByText('CGPENDING9999999');
+
+    const payButton = screen.getByRole('button', { name: /Thanh toán ngay/ });
+    fireEvent.click(payButton);
+    fireEvent.click(payButton);
+
+    expect(ordersApi.payOrder).toHaveBeenCalledTimes(1);
+
+    resolvePayment({
+      payment_id: 'pay-once',
+      order_id: 'ord-pending',
+      status: 'succeeded',
+      amount: 240000,
+      ticket_codes: ['TK_ONCE'],
+      qr_tokens: ['qr-once'],
+    });
+    expect(await screen.findByText('Tickets Destination')).toBeDefined();
+  });
+
+  it('renders refunded state and shows unresolved seat count when seat map is incomplete', async () => {
+    vi.mocked(ordersApi.getOrder).mockResolvedValueOnce({
+      ...confirmedOrder,
+      order_status: 'cancelled',
+      payment_status: 'refunded',
+    });
+    vi.mocked(bookingApi.getSeatMap).mockResolvedValueOnce({
+      showtime_id: 'st-1',
+      hold_expires_in_minutes: 5,
+      seats: [
+        { id: 'seat-1', row_label: 'D', seat_number: 5, seat_type: 'vip', price: 95000, status: 'sold' },
+      ],
+    });
+
+    renderOrderDetail('ord-1');
+
+    expect(await screen.findByText('D5')).toBeDefined();
+    expect(screen.getByText('+1 ghế khác')).toBeDefined();
+    expect(screen.getByText(/Đơn hàng này đã được hoàn tiền/)).toBeDefined();
+    expect(screen.queryByRole('link', { name: /Xem vé QR của tôi/ })).toBeNull();
+  });
+
+  it('does not expose previous customer cached order detail after account switch', async () => {
+    const sharedClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, staleTime: 60_000, gcTime: 60_000 },
+      },
+    });
+
+    vi.mocked(ordersApi.getOrder)
+      .mockResolvedValueOnce(confirmedOrder)
+      .mockRejectedValueOnce({
+        response: { status: 404, data: { detail: 'Order not found' } },
+      });
+
+    const { unmount } = renderOrderDetail('ord-1', sharedClient, true);
+    expect(await screen.findByText('CGCONFIRMED12345')).toBeDefined();
+    unmount();
+
+    // Another customer logs in within the same browser and opens the same order URL
+    useAuthStore.getState().login({
+      access_token: 'token-b',
+      token_type: 'bearer',
+      expires_in: 1800,
+      user: userB,
+    });
+    vi.mocked(authApi.me).mockResolvedValue(userB);
+
+    renderOrderDetail('ord-1', sharedClient, true);
+
+    expect(await screen.findByText('Không tìm thấy đơn hàng')).toBeDefined();
+    expect(screen.queryByText('CGCONFIRMED12345')).toBeNull();
   });
 });

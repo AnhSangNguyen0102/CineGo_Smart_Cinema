@@ -53,6 +53,9 @@ import {
   getPaymentStatusMeta,
   isOrderActionable,
 } from '../utils/orders';
+import { orderDetailQueryKey } from '../utils/customerCache';
+import { useAuthStore } from '../store/authStore';
+import { useBookingStore } from '../store/bookingStore';
 import { cn } from '../utils/cn';
 
 function getOrderStatusIcon(status: OrderResponse['order_status']) {
@@ -74,6 +77,7 @@ export const OrderDetailPage: React.FC = () => {
   const { orderId } = useParams<{ orderId: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const userId = useAuthStore((s) => s.user?.id ?? null);
 
   const [copiedCode, setCopiedCode] = useState(false);
   const [paymentOptionId, setPaymentOptionId] = useState(PAYMENT_OPTIONS[0].id);
@@ -83,13 +87,26 @@ export const OrderDetailPage: React.FC = () => {
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const idempotencyKeyRef = useRef<string>(generateIdempotencyKey());
+  const actionInFlightRef = useRef(false);
+  const mountedRef = useRef(true);
+  const activeContextRef = useRef({ orderId, userId });
+  activeContextRef.current = { orderId, userId };
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     idempotencyKeyRef.current = generateIdempotencyKey();
+    setPaymentOptionId(PAYMENT_OPTIONS[0].id);
+    setCopiedCode(false);
     setConfirmCancelOpen(false);
     setActionError(null);
     setActionNotice(null);
-  }, [orderId]);
+  }, [orderId, userId]);
 
   useEffect(() => {
     if (!copiedCode) return;
@@ -104,15 +121,10 @@ export const OrderDetailPage: React.FC = () => {
     error,
     refetch,
   } = useQuery<OrderResponse>({
-    queryKey: ['order-detail', orderId],
+    queryKey: orderDetailQueryKey(userId, orderId),
     queryFn: () => getOrder(orderId!),
-    enabled: Boolean(orderId),
+    enabled: Boolean(userId && orderId),
     staleTime: 15 * 1000,
-    retry: (failureCount, err: unknown) => {
-      const status = (err as { response?: { status?: number } })?.response?.status;
-      if (status === 404 || status === 401 || status === 403) return false;
-      return failureCount < 1;
-    },
   });
 
   // Non-blocking enrichment: seat labels, food names, and upcoming showtime metadata.
@@ -173,9 +185,18 @@ export const OrderDetailPage: React.FC = () => {
     }
   };
 
+  const clearMatchingBookingHold = (showtimeId: string) => {
+    const booking = useBookingStore.getState();
+    if (booking.showtime?.id === showtimeId) {
+      booking.reset();
+    }
+  };
+
   const handlePayNow = async () => {
-    if (!order) return;
+    if (!order || !isOrderActionable(order) || actionInFlightRef.current) return;
+    actionInFlightRef.current = true;
     setIsPaying(true);
+    setConfirmCancelOpen(false);
     setActionError(null);
     setActionNotice(null);
 
@@ -184,60 +205,114 @@ export const OrderDetailPage: React.FC = () => {
     }
     const currentKey = idempotencyKeyRef.current;
     const option = PAYMENT_OPTIONS.find((o) => o.id === paymentOptionId) ?? PAYMENT_OPTIONS[0];
+    const targetOrderId = order.id;
+    const targetRouteOrderId = orderId;
+    const targetUserId = userId;
+    const targetShowtimeId = order.showtime_id;
+
+    const isStillCurrent = () =>
+      mountedRef.current &&
+      activeContextRef.current.orderId === targetRouteOrderId &&
+      activeContextRef.current.userId === targetUserId;
 
     try {
-      const res = await payOrder(order.id, {
+      const res = await payOrder(targetOrderId, {
         idempotency_key: currentKey,
         payment_method: option.method,
         simulated_result: 'succeeded',
       });
 
       if (res.status === 'succeeded') {
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: ['my-orders'] }),
-          queryClient.invalidateQueries({ queryKey: ['order-detail', order.id] }),
-          queryClient.invalidateQueries({ queryKey: ['my-tickets'] }),
-        ]);
-        const ticketParam = res.ticket_codes?.length
-          ? `?new=${encodeURIComponent(res.ticket_codes.join(','))}`
-          : '';
-        navigate(`/tickets${ticketParam}`, { replace: true });
+        idempotencyKeyRef.current = generateIdempotencyKey();
+        clearMatchingBookingHold(targetShowtimeId);
+        void queryClient.invalidateQueries({ queryKey: ['my-orders'] });
+        void queryClient.invalidateQueries({ queryKey: ['my-tickets'] });
+        void queryClient.invalidateQueries({ queryKey: ['order-detail'], refetchType: 'none' });
+        if (isStillCurrent()) {
+          const ticketParam = res.ticket_codes?.length
+            ? `?new=${encodeURIComponent(res.ticket_codes.join(','))}`
+            : '';
+          navigate(`/tickets${ticketParam}`, { replace: true });
+        }
       } else {
         idempotencyKeyRef.current = generateIdempotencyKey();
-        setActionError('Giao dịch không thành công. Vui lòng thử lại hoặc chọn phương thức khác.');
+        void Promise.all([
+          queryClient.invalidateQueries({ queryKey: ['my-orders'] }),
+          queryClient.invalidateQueries({ queryKey: ['order-detail'] }),
+        ]);
+        if (isStillCurrent()) {
+          setActionError('Giao dịch không thành công. Vui lòng thử lại hoặc chọn phương thức khác.');
+        }
       }
     } catch (err: unknown) {
-      const hasResponse = Boolean((err as { response?: unknown })?.response);
-      if (hasResponse) {
-        idempotencyKeyRef.current = generateIdempotencyKey();
-        refetch();
+      const status = (err as { response?: { status?: number } })?.response?.status;
+      if (typeof status === 'number') {
+        // Rotate the idempotency key only for deterministic 4xx rejections.
+        // For network errors and 5xx responses, preserve the key so retries remain idempotent.
+        if (status >= 400 && status < 500) {
+          idempotencyKeyRef.current = generateIdempotencyKey();
+        }
+        void Promise.all([
+          queryClient.invalidateQueries({ queryKey: ['my-orders'] }),
+          queryClient.invalidateQueries({ queryKey: ['order-detail'] }),
+        ]);
       }
-      setActionError(describeOrderActionError(err, 'pay'));
+      if (isStillCurrent()) {
+        setActionError(describeOrderActionError(err, 'pay'));
+      }
     } finally {
-      setIsPaying(false);
+      actionInFlightRef.current = false;
+      if (mountedRef.current) {
+        setIsPaying(false);
+      }
     }
   };
 
   const handleConfirmCancel = async () => {
-    if (!order) return;
+    if (!order || !isOrderActionable(order) || actionInFlightRef.current) return;
+    actionInFlightRef.current = true;
     setIsCancelling(true);
     setActionError(null);
     setActionNotice(null);
 
+    const targetOrderId = order.id;
+    const targetRouteOrderId = orderId;
+    const targetUserId = userId;
+    const targetShowtimeId = order.showtime_id;
+
+    const isStillCurrent = () =>
+      mountedRef.current &&
+      activeContextRef.current.orderId === targetRouteOrderId &&
+      activeContextRef.current.userId === targetUserId;
+
     try {
-      await cancelOrder(order.id);
-      setConfirmCancelOpen(false);
-      setActionNotice('Đơn hàng đã được hủy và các ghế đang giữ đã được giải phóng.');
+      await cancelOrder(targetOrderId);
+      clearMatchingBookingHold(targetShowtimeId);
+      if (isStillCurrent()) {
+        setConfirmCancelOpen(false);
+        setActionNotice('Đơn hàng đã được hủy và các ghế đang giữ đã được giải phóng.');
+      }
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['my-orders'] }),
-        queryClient.invalidateQueries({ queryKey: ['order-detail', order.id] }),
+        queryClient.invalidateQueries({ queryKey: ['order-detail'] }),
       ]);
     } catch (err: unknown) {
-      setConfirmCancelOpen(false);
-      setActionError(describeOrderActionError(err, 'cancel'));
-      refetch();
+      const status = (err as { response?: { status?: number } })?.response?.status;
+      if (isStillCurrent()) {
+        setConfirmCancelOpen(false);
+        setActionError(describeOrderActionError(err, 'cancel'));
+      }
+      if (typeof status === 'number') {
+        void Promise.all([
+          queryClient.invalidateQueries({ queryKey: ['my-orders'] }),
+          queryClient.invalidateQueries({ queryKey: ['order-detail'] }),
+        ]);
+      }
     } finally {
-      setIsCancelling(false);
+      actionInFlightRef.current = false;
+      if (mountedRef.current) {
+        setIsCancelling(false);
+      }
     }
   };
 
@@ -245,6 +320,9 @@ export const OrderDetailPage: React.FC = () => {
   const isNotFound = errorStatus === 404;
 
   const breakdown = order ? computeOrderBreakdown(order) : null;
+  const unresolvedSeatCount = order
+    ? Math.max(0, order.seat_ids.length - resolvedSeats.length)
+    : 0;
   const actionable = order ? isOrderActionable(order) : false;
   const orderStatusMeta = order ? getOrderStatusMeta(order.order_status) : null;
   const paymentStatusMeta = order ? getPaymentStatusMeta(order.payment_status) : null;
@@ -273,7 +351,7 @@ export const OrderDetailPage: React.FC = () => {
           </Link>
         </div>
 
-        {isLoading ? (
+        {isLoading || !userId ? (
           <div className="rounded-2xl bg-[#101426]/80 border border-white/10 py-20 flex flex-col items-center gap-3">
             <Loader2 className="w-8 h-8 animate-spin text-brand" />
             <p className="text-sm text-cinema-muted">Đang tải chi tiết đơn hàng...</p>
@@ -461,6 +539,11 @@ export const OrderDetailPage: React.FC = () => {
                             </span>
                           </div>
                         ))}
+                        {unresolvedSeatCount > 0 && (
+                          <div className="inline-flex items-center px-3 py-1.5 rounded-xl bg-white/[0.04] border border-white/10 text-xs text-cinema-muted">
+                            +{unresolvedSeatCount} ghế khác
+                          </div>
+                        )}
                       </div>
                     ) : (
                       <p className="text-xs text-cinema-muted">
@@ -558,7 +641,19 @@ export const OrderDetailPage: React.FC = () => {
                 </dl>
 
                 {/* State-specific actions */}
-                {order.order_status === 'confirmed' || order.payment_status === 'paid' ? (
+                {order.payment_status === 'refunded' ? (
+                  <div className="pt-2 space-y-3">
+                    <div className="p-3 rounded-xl bg-sky-500/10 border border-sky-400/30 text-xs text-sky-200 leading-relaxed">
+                      Đơn hàng này đã được hoàn tiền. Các vé liên quan không còn hiệu lực.
+                    </div>
+                    <Link
+                      to="/"
+                      className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-bold text-white transition-colors"
+                    >
+                      <span>Đặt vé phim khác</span>
+                    </Link>
+                  </div>
+                ) : order.order_status === 'confirmed' || order.payment_status === 'paid' ? (
                   <div className="pt-2 space-y-3">
                     <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-xs text-emerald-200 flex items-start gap-2">
                       <ShieldCheck className="w-4 h-4 text-emerald-300 shrink-0 mt-0.5" />
@@ -579,28 +674,42 @@ export const OrderDetailPage: React.FC = () => {
                     </div>
 
                     <div>
-                      <p className="text-xs font-bold uppercase tracking-wider text-cinema-muted mb-2">
+                      <p
+                        id="order-payment-method-heading"
+                        className="text-xs font-bold uppercase tracking-wider text-cinema-muted mb-2"
+                      >
                         Chọn phương thức thanh toán
                       </p>
-                      <div className="space-y-2" role="radiogroup" aria-label="Phương thức thanh toán">
+                      <div
+                        className="space-y-2"
+                        role="radiogroup"
+                        aria-labelledby="order-payment-method-heading"
+                      >
                         {PAYMENT_OPTIONS.map((option) => {
                           const selected = option.id === paymentOptionId;
+                          const isDisabled = isPaying || isCancelling;
                           return (
-                            <button
+                            <label
                               key={option.id}
-                              type="button"
-                              role="radio"
-                              aria-checked={selected}
-                              disabled={isPaying || isCancelling}
-                              onClick={() => setPaymentOptionId(option.id)}
                               className={cn(
-                                'w-full flex items-center gap-3 p-2.5 rounded-xl border text-left transition-all cursor-pointer disabled:opacity-50',
+                                'w-full flex items-center gap-3 p-2.5 rounded-xl border text-left transition-all focus-within:ring-2 focus-within:ring-brand/60',
+                                isDisabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer',
                                 selected
                                   ? 'border-brand bg-brand/10 text-white'
                                   : 'border-white/10 bg-white/[0.03] text-slate-300 hover:border-white/25'
                               )}
                             >
+                              <input
+                                type="radio"
+                                name="order-payment-method"
+                                value={option.id}
+                                checked={selected}
+                                disabled={isDisabled}
+                                onChange={() => setPaymentOptionId(option.id)}
+                                className="sr-only"
+                              />
                               <span
+                                aria-hidden="true"
                                 className={cn(
                                   'w-10 h-7 rounded-md flex items-center justify-center text-[10px] font-black shrink-0',
                                   option.tileClass
@@ -608,15 +717,15 @@ export const OrderDetailPage: React.FC = () => {
                               >
                                 {option.mark || 'THẺ'}
                               </span>
-                              <div className="min-w-0 flex-1">
+                              <span className="min-w-0 flex-1">
                                 <span className="text-xs font-bold block">{option.name}</span>
                                 {option.hint && (
                                   <span className="text-[11px] text-cinema-muted block">
                                     {option.hint}
                                   </span>
                                 )}
-                              </div>
-                            </button>
+                              </span>
+                            </label>
                           );
                         })}
                       </div>
@@ -659,7 +768,7 @@ export const OrderDetailPage: React.FC = () => {
                         <div className="flex gap-2">
                           <button
                             type="button"
-                            disabled={isCancelling}
+                            disabled={isPaying || isCancelling}
                             onClick={handleConfirmCancel}
                             className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-bold transition-colors disabled:opacity-50 cursor-pointer"
                           >
@@ -674,9 +783,9 @@ export const OrderDetailPage: React.FC = () => {
                           </button>
                           <button
                             type="button"
-                            disabled={isCancelling}
+                            disabled={isPaying || isCancelling}
                             onClick={() => setConfirmCancelOpen(false)}
-                            className="px-3 py-2 rounded-lg bg-white/10 hover:bg-white/15 text-xs font-semibold text-slate-200 transition-colors cursor-pointer"
+                            className="px-3 py-2 rounded-lg bg-white/10 hover:bg-white/15 text-xs font-semibold text-slate-200 transition-colors disabled:opacity-50 cursor-pointer"
                           >
                             Giữ lại
                           </button>

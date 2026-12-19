@@ -5,8 +5,11 @@ import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/re
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import OrdersPage from './OrdersPage';
+import AuthInitializer from '../components/auth/AuthInitializer';
+import { useAuthStore } from '../store/authStore';
 import * as ordersApi from '../api/orders';
 import * as catalogApi from '../api/catalog';
+import * as authApi from '../api/auth';
 
 vi.mock('../components/effects/AmbientEffects', () => ({ default: () => null }));
 vi.mock('../components/layout/Navbar', () => ({ default: () => null }));
@@ -21,17 +24,46 @@ vi.mock('../api/catalog', () => ({
   getShowtimes: vi.fn(),
 }));
 
-function renderWithClient(ui: React.ReactElement) {
-  const queryClient = new QueryClient({
-    defaultOptions: {
-      queries: { retry: false, gcTime: 0 },
-    },
-  });
-  return render(
-    <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={['/orders']}>{ui}</MemoryRouter>
-    </QueryClientProvider>
-  );
+vi.mock('../api/auth', () => ({
+  me: vi.fn(),
+}));
+
+const userA = {
+  id: 'user-a',
+  full_name: 'Customer A',
+  email: 'a@example.com',
+  phone: null,
+  role: 'customer' as const,
+  status: 'active',
+  created_at: '2026-11-01T00:00:00Z',
+};
+
+const userB = {
+  id: 'user-b',
+  full_name: 'Customer B',
+  email: 'b@example.com',
+  phone: null,
+  role: 'customer' as const,
+  status: 'active',
+  created_at: '2026-11-02T00:00:00Z',
+};
+
+function renderWithClient(ui: React.ReactElement, queryClient?: QueryClient) {
+  const client =
+    queryClient ??
+    new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, gcTime: 0 },
+      },
+    });
+  return {
+    queryClient: client,
+    ...render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/orders']}>{ui}</MemoryRouter>
+      </QueryClientProvider>
+    ),
+  };
 }
 
 const mockOrders: ordersApi.OrderResponse[] = [
@@ -100,7 +132,14 @@ const mockOrders: ordersApi.OrderResponse[] = [
 
 describe('OrdersPage', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
+    useAuthStore.getState().login({
+      access_token: 'token-a',
+      token_type: 'bearer',
+      expires_in: 1800,
+      user: userA,
+    });
+    vi.mocked(authApi.me).mockResolvedValue(userA);
     vi.mocked(catalogApi.getShowtimes).mockResolvedValue([
       {
         id: 'st-1',
@@ -129,6 +168,7 @@ describe('OrdersPage', () => {
   });
 
   afterEach(() => {
+    useAuthStore.getState().logout();
     cleanup();
   });
 
@@ -251,5 +291,118 @@ describe('OrdersPage', () => {
     expect((screen.getByRole('button', { name: /Trang sau/ }) as HTMLButtonElement).disabled).toBe(
       true
     );
+  });
+
+  it('keeps active filter across pagination and displays page-scoped note', async () => {
+    const page1 = Array.from({ length: 20 }, (_, i) => ({
+      ...mockOrders[1],
+      id: `ord-p1-${i + 1}`,
+      order_code: `CGP1_${String(i + 1).padStart(4, '0')}`,
+      order_status: 'confirmed' as const,
+    }));
+    const page2 = [
+      {
+        ...mockOrders[2],
+        id: 'ord-p2-cancelled',
+        order_code: 'CGP2_CANCELLED',
+        order_status: 'cancelled' as const,
+      },
+    ];
+
+    vi.mocked(ordersApi.listOrders)
+      .mockResolvedValueOnce(page1)
+      .mockResolvedValueOnce(page2);
+
+    renderWithClient(<OrdersPage />);
+    await screen.findByText('CGP1_0001');
+
+    expect(screen.getByText(/Bộ lọc và số đếm đang áp dụng cho các đơn hàng trên trang 1/)).toBeDefined();
+
+    fireEvent.click(screen.getByRole('tab', { name: /Đã hủy/ }));
+    expect(screen.getByText(/Không có đơn hàng nào ở trạng thái này trên trang 1/)).toBeDefined();
+
+    fireEvent.click(screen.getByRole('button', { name: /Kiểm tra trang sau/ }));
+
+    expect(await screen.findByText('CGP2_CANCELLED')).toBeDefined();
+    expect(screen.getByRole('tab', { name: /Đã hủy/ }).getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('retains unmatched out-of-stock food count alongside resolved food names', async () => {
+    const mixedFoodOrder: ordersApi.OrderResponse = {
+      ...mockOrders[0],
+      id: 'ord-mixed-food',
+      order_code: 'CGMIXEDFOOD00001',
+      items: [
+        {
+          id: 'oi-active',
+          item_type: 'food',
+          ref_id: 'food-1',
+          quantity: 1,
+          unit_price: 60000,
+          amount: 60000,
+        },
+        {
+          id: 'oi-archived',
+          item_type: 'food',
+          ref_id: 'food-inactive',
+          quantity: 2,
+          unit_price: 35000,
+          amount: 70000,
+        },
+      ],
+    };
+    vi.mocked(ordersApi.listOrders).mockResolvedValueOnce([mixedFoodOrder]);
+
+    renderWithClient(<OrdersPage />);
+
+    expect(await screen.findByText('CGMIXEDFOOD00001')).toBeDefined();
+    expect(screen.getByText('1× Combo Bắp Nước Lớn + 2 món khác')).toBeDefined();
+  });
+
+  it('isolates cached order history when switching accounts in the same browser', async () => {
+    const sharedClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, staleTime: 60_000, gcTime: 60_000 },
+      },
+    });
+    const userBOrder: ordersApi.OrderResponse = {
+      ...mockOrders[1],
+      id: 'ord-user-b',
+      order_code: 'CGUSERB_ONLY0001',
+    };
+
+    vi.mocked(ordersApi.listOrders)
+      .mockResolvedValueOnce([mockOrders[0]])
+      .mockResolvedValueOnce([userBOrder]);
+
+    const { rerender } = renderWithClient(
+      <AuthInitializer>
+        <OrdersPage />
+      </AuthInitializer>,
+      sharedClient
+    );
+
+    expect(await screen.findByText('CGPENDING0000001')).toBeDefined();
+
+    // Switch account in the same browser session
+    useAuthStore.getState().login({
+      access_token: 'token-b',
+      token_type: 'bearer',
+      expires_in: 1800,
+      user: userB,
+    });
+
+    rerender(
+      <QueryClientProvider client={sharedClient}>
+        <MemoryRouter initialEntries={['/orders']}>
+          <AuthInitializer>
+            <OrdersPage />
+          </AuthInitializer>
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    expect(await screen.findByText('CGUSERB_ONLY0001')).toBeDefined();
+    expect(screen.queryByText('CGPENDING0000001')).toBeNull();
   });
 });

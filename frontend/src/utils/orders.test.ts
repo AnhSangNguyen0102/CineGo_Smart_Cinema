@@ -111,5 +111,23 @@ describe('orders utils', () => {
         'cancel'
       )
     ).toContain('đã thanh toán không thể hủy');
+    expect(
+      describeOrderActionError(
+        { response: { status: 403, data: { detail: 'Forbidden' } } },
+        'pay'
+      )
+    ).toContain('không có quyền');
+    expect(
+      describeOrderActionError(
+        { response: { status: 503, data: { detail: 'Unavailable' } } },
+        'pay'
+      )
+    ).toContain('gửi lại an toàn');
+    expect(
+      describeOrderActionError(
+        { response: { status: 409, data: { detail: 'Payment could not be completed; refresh the order' } } },
+        'pay'
+      )
+    ).toContain('tải lại đơn hàng');
   });
 });

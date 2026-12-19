@@ -78,6 +78,7 @@ function normalizeOrder(data: OrderResponse): OrderResponse {
     total: Number(data.total),
     items: (data.items || []).map((item) => ({
       ...item,
+      quantity: Number(item.quantity),
       unit_price: Number(item.unit_price),
       amount: Number(item.amount),
     })),
