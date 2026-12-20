@@ -122,7 +122,7 @@ export const RegisterPage: React.FC = () => {
         navigate(target, { replace: true });
       }
     } catch (err: any) {
-      const message: string = err?.message || 'Registration failed. Please try again.';
+      const message: string = err?.message || 'Đăng ký thất bại. Vui lòng thử lại.';
 
       if (message.includes('Email already in use')) {
         setServerError('Email này đã được sử dụng. Vui lòng đăng nhập hoặc dùng email khác.');

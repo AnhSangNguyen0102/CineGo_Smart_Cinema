@@ -6,6 +6,7 @@ import {
   getShowtimes,
   FetchMoviesParams,
   FetchMoviesResult,
+  MOVIE_NOT_FOUND,
 } from '../api/catalog';
 import { CinemaOut, Movie, ShowtimeOut } from '../types/movie';
 
@@ -123,20 +124,20 @@ export function useFeaturedMovies() {
       return selected;
     },
     staleTime: 5 * 60 * 1000,
-    retry: 1,
+    retry: 2,
   });
 }
 
 /**
  * Hook to extract available genres dynamically ONLY from distinct `genre` values in real data.
- * One cached request (pageSize: 100 across statuses). No hard-coded fallbacks.
+ * Shares one cached request (`['catalog-facets-movies']`) with `useLanguages()`.
  * Sorted alphabetically, deduplicated case-insensitively.
  */
 export function useGenres() {
-  const { data: genres = [] } = useQuery<string[]>({
-    queryKey: ['distinct-catalog-genres'],
-    queryFn: async () => {
-      const res = await getMovies({ pageSize: 100 });
+  const { data: genres = [] } = useQuery<FetchMoviesResult, Error, string[]>({
+    queryKey: ['catalog-facets-movies'],
+    queryFn: () => getMovies({ pageSize: 100 }),
+    select: (res) => {
       const genreMap = new Map<string, string>();
 
       (res.items || []).forEach((m) => {
@@ -164,12 +165,17 @@ export function useGenres() {
 
 /**
  * Hook to extract available languages dynamically from real movie data.
+ * Shares one cached request (`['catalog-facets-movies']`) with `useGenres()`.
  */
 export function useLanguages() {
-  const { data: languages = [] } = useQuery<Array<{ code: string; label: string }>>({
-    queryKey: ['distinct-catalog-languages'],
-    queryFn: async () => {
-      const res = await getMovies({ pageSize: 100 });
+  const { data: languages = [] } = useQuery<
+    FetchMoviesResult,
+    Error,
+    Array<{ code: string; label: string }>
+  >({
+    queryKey: ['catalog-facets-movies'],
+    queryFn: () => getMovies({ pageSize: 100 }),
+    select: (res) => {
       const langMap = new Map<string, string>();
       (res.items || []).forEach((m) => {
         if (m.language && typeof m.language === 'string') {
@@ -202,6 +208,14 @@ export function useMovieDetail(id: string | undefined) {
     },
     enabled: Boolean(id),
     staleTime: 5 * 60 * 1000,
+    retry: (failureCount, error: unknown) => {
+      const status = (error as { status?: number } | null)?.status;
+      const message = (error as { message?: string } | null)?.message;
+      if (message === MOVIE_NOT_FOUND || status === 404 || status === 422) {
+        return false;
+      }
+      return failureCount < 1;
+    },
   });
 }
 

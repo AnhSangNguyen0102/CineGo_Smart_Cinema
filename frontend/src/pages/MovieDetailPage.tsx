@@ -20,6 +20,10 @@ export const MovieDetailPage: React.FC = () => {
     window.scrollTo(0, 0);
   }, [id]);
 
+  const errorStatus = (error as { status?: number } | null)?.status;
+  const isNotFound =
+    error?.message === MOVIE_NOT_FOUND || errorStatus === 404 || errorStatus === 422;
+
   return (
     <div className="relative min-h-screen bg-transparent text-cinema-text flex flex-col overflow-x-clip">
       {/* Same ambient background as the Home page */}
@@ -41,7 +45,7 @@ export const MovieDetailPage: React.FC = () => {
           </>
         ) : (
           <div className="max-w-3xl mx-auto px-4 sm:px-6 pt-10">
-            {error?.message === MOVIE_NOT_FOUND ? (
+            {isNotFound ? (
               <EmptyState
                 type="search"
                 title="Không tìm thấy phim"

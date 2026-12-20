@@ -21,8 +21,8 @@ import AdminShowtimesPage from '../pages/admin/AdminShowtimesPage';
 import AdminFoodPage from '../pages/admin/AdminFoodPage';
 import AdminOrdersPage from '../pages/admin/AdminOrdersPage';
 import AdminUsersPage from '../pages/admin/AdminUsersPage';
+import NotFoundPage from '../pages/NotFoundPage';
 import ProtectedRoute from '../components/auth/ProtectedRoute';
-import RoleRoute from '../components/auth/RoleRoute';
 import AuthInitializer from '../components/auth/AuthInitializer';
 import ScrollToHash from './ScrollToHash';
 
@@ -145,8 +145,9 @@ export const App: React.FC = () => {
                 </ProtectedRoute>
               }
             />
+            <Route path="/" element={<HomePage />} />
             <Route path="/movies/:id" element={<MovieDetailPage />} />
-            <Route path="*" element={<HomePage />} />
+            <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </BrowserRouter>
       </AuthInitializer>

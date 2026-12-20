@@ -36,19 +36,19 @@ export const ResetPasswordPage: React.FC = () => {
   const validate = () => {
     const errs: { token?: string; newPassword?: string; confirmPassword?: string } = {};
     if (!token.trim()) {
-      errs.token = 'Reset token is required.';
+      errs.token = 'Vui lòng nhập mã đặt lại mật khẩu.';
     }
     if (!newPassword) {
-      errs.newPassword = 'New password is required.';
+      errs.newPassword = 'Vui lòng nhập mật khẩu mới.';
     } else if (newPassword.length < 8) {
-      errs.newPassword = 'Password must be at least 8 characters long.';
+      errs.newPassword = 'Mật khẩu phải có ít nhất 8 ký tự.';
     } else if (newPassword.length > 128) {
-      errs.newPassword = 'Password cannot exceed 128 characters.';
+      errs.newPassword = 'Mật khẩu tối đa 128 ký tự.';
     }
     if (!confirmPassword) {
-      errs.confirmPassword = 'Please confirm your new password.';
+      errs.confirmPassword = 'Vui lòng xác nhận mật khẩu mới.';
     } else if (confirmPassword !== newPassword) {
-      errs.confirmPassword = 'Passwords do not match.';
+      errs.confirmPassword = 'Mật khẩu nhập lại không khớp.';
     }
     setFieldErrors(errs);
     return Object.keys(errs).length === 0;
@@ -68,11 +68,12 @@ export const ResetPasswordPage: React.FC = () => {
       });
       navigate('/login?reset=1', { replace: true });
     } catch (err: any) {
-      setServerError(
-        err?.response?.data?.detail ||
-          err?.message ||
-          'Reset token is invalid or has expired.'
-      );
+      const detail: string | undefined = err?.response?.data?.detail || err?.message;
+      if (!detail || detail.toLowerCase().includes('invalid or expired reset token')) {
+        setServerError('Mã đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.');
+      } else {
+        setServerError(detail);
+      }
     } finally {
       setIsLoading(false);
     }
@@ -95,10 +96,10 @@ export const ResetPasswordPage: React.FC = () => {
               <ShieldCheck className="h-6 w-6" />
             </div>
             <h1 className="text-2xl font-extrabold tracking-tight text-white">
-              Set a New Password
+              Đặt mật khẩu mới
             </h1>
             <p className="mt-2 text-sm text-cinema-muted">
-              Choose a strong new password. All previous sessions will be signed out once updated.
+              Chọn mật khẩu mới đủ mạnh. Tất cả phiên đăng nhập trước đó sẽ tự động đăng xuất sau khi cập nhật.
             </p>
           </div>
 
@@ -114,7 +115,7 @@ export const ResetPasswordPage: React.FC = () => {
                   to="/forgot-password"
                   className="inline-block text-xs font-semibold text-white underline underline-offset-2 hover:text-brand"
                 >
-                  Request a new reset link
+                  Yêu cầu liên kết đặt lại mới
                 </Link>
               </div>
             </div>
@@ -123,7 +124,7 @@ export const ResetPasswordPage: React.FC = () => {
           <form onSubmit={handleSubmit} noValidate className="space-y-4">
             <div>
               <label htmlFor="reset-token" className="block text-sm font-semibold text-cinema-text mb-1.5">
-                Reset Token
+                Mã đặt lại mật khẩu
               </label>
               <div className="relative">
                 <KeyRound className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-cinema-subtle" />
@@ -135,7 +136,7 @@ export const ResetPasswordPage: React.FC = () => {
                     setToken(e.target.value);
                     if (fieldErrors.token) setFieldErrors((p) => ({ ...p, token: undefined }));
                   }}
-                  placeholder="Paste your one-time reset token"
+                  placeholder="Dán mã đặt lại mật khẩu một lần"
                   className={`w-full rounded-xl border bg-cinema-dark/80 pl-10 pr-4 py-2.5 text-sm text-white placeholder:text-cinema-subtle focus:outline-none focus:ring-2 transition ${
                     fieldErrors.token
                       ? 'border-red-500/70 focus:ring-red-500/30'
@@ -148,7 +149,7 @@ export const ResetPasswordPage: React.FC = () => {
 
             <div>
               <label htmlFor="reset-new-password" className="block text-sm font-semibold text-cinema-text mb-1.5">
-                New Password
+                Mật khẩu mới
               </label>
               <div className="relative">
                 <Lock className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-cinema-subtle" />
@@ -160,7 +161,7 @@ export const ResetPasswordPage: React.FC = () => {
                     setNewPassword(e.target.value);
                     if (fieldErrors.newPassword) setFieldErrors((p) => ({ ...p, newPassword: undefined }));
                   }}
-                  placeholder="Minimum 8 characters"
+                  placeholder="Ít nhất 8 ký tự"
                   autoComplete="new-password"
                   className={`w-full rounded-xl border bg-cinema-dark/80 pl-10 pr-11 py-2.5 text-sm text-white placeholder:text-cinema-subtle focus:outline-none focus:ring-2 transition ${
                     fieldErrors.newPassword
@@ -171,7 +172,7 @@ export const ResetPasswordPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setShowNew((v) => !v)}
-                  aria-label={showNew ? 'Hide password' : 'Show password'}
+                  aria-label={showNew ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-cinema-subtle hover:text-white"
                 >
                   {showNew ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -184,7 +185,7 @@ export const ResetPasswordPage: React.FC = () => {
 
             <div>
               <label htmlFor="reset-confirm-password" className="block text-sm font-semibold text-cinema-text mb-1.5">
-                Confirm New Password
+                Xác nhận mật khẩu mới
               </label>
               <div className="relative">
                 <Lock className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-cinema-subtle" />
@@ -197,7 +198,7 @@ export const ResetPasswordPage: React.FC = () => {
                     if (fieldErrors.confirmPassword)
                       setFieldErrors((p) => ({ ...p, confirmPassword: undefined }));
                   }}
-                  placeholder="Re-enter your new password"
+                  placeholder="Nhập lại mật khẩu mới"
                   autoComplete="new-password"
                   className={`w-full rounded-xl border bg-cinema-dark/80 pl-10 pr-11 py-2.5 text-sm text-white placeholder:text-cinema-subtle focus:outline-none focus:ring-2 transition ${
                     fieldErrors.confirmPassword
@@ -208,7 +209,7 @@ export const ResetPasswordPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setShowConfirm((v) => !v)}
-                  aria-label={showConfirm ? 'Hide password' : 'Show password'}
+                  aria-label={showConfirm ? 'Ẩn mật khẩu xác nhận' : 'Hiện mật khẩu xác nhận'}
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-cinema-subtle hover:text-white"
                 >
                   {showConfirm ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -227,17 +228,17 @@ export const ResetPasswordPage: React.FC = () => {
               {isLoading ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  Updating Password...
+                  Đang cập nhật mật khẩu...
                 </>
               ) : (
-                'Reset Password'
+                'Đặt lại mật khẩu'
               )}
             </button>
           </form>
 
           <div className="mt-5 text-center text-sm text-cinema-muted">
             <Link to="/login" className="font-semibold text-white hover:text-brand transition-colors">
-              Return to Sign In
+              Quay lại đăng nhập
             </Link>
           </div>
         </div>
