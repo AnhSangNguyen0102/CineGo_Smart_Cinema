@@ -21,6 +21,8 @@ import {
 } from '../../utils/formatters';
 import { isTicketHistory } from '../../utils/tickets';
 import { downloadDataUrl, renderTicketPng } from '../../utils/ticketImage';
+import { ticketDetailQueryKey } from '../../utils/customerCache';
+import { useAuthStore } from '../../store/authStore';
 import { cn } from '../../utils/cn';
 import { tmdbImage } from '../../utils/tmdbImage';
 
@@ -73,6 +75,7 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
   onClose,
 }) => {
   const qrRef = useRef<HTMLCanvasElement>(null);
+  const userId = useAuthStore((s) => s.user?.id ?? null);
   const { copied, copy } = useCopy();
 
   // Fresh data (and a fresh signed QR) for the ticket on screen
@@ -82,7 +85,7 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
     isError,
     refetch,
   } = useQuery<TicketItem>({
-    queryKey: ['ticket-detail', ticketCode],
+    queryKey: ticketDetailQueryKey(userId, ticketCode),
     queryFn: () => getTicketDetail(ticketCode),
   });
 
@@ -90,11 +93,12 @@ export const TicketDetailModal: React.FC<TicketDetailModalProps> = ({
   const ticket = detail || listed;
 
   const siblings = useMemo(() => {
-    if (!listed) return [];
-    return tickets
-      .filter((t) => sameShowtime(t, listed))
+    if (!ticket) return [];
+    const pool = listed ? tickets : [...tickets, ticket];
+    return pool
+      .filter((t) => sameShowtime(t, ticket))
       .sort((a, b) => a.seat_label.localeCompare(b.seat_label, undefined, { numeric: true }));
-  }, [tickets, listed]);
+  }, [tickets, listed, ticket]);
   const position = siblings.findIndex((t) => t.ticket_code === ticketCode);
 
   useEffect(() => {

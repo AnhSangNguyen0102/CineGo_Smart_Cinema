@@ -4,6 +4,7 @@ export const CUSTOMER_CACHE_PREFIXES = [
   ['my-orders'],
   ['order-detail'],
   ['my-tickets'],
+  ['ticket-detail'],
 ] as const;
 
 const CUSTOMER_CACHE_PREFIX_SET = new Set<string>(
@@ -20,6 +21,10 @@ export function orderDetailQueryKey(userId: string | null, orderId: string | und
 
 export function myTicketsQueryKey(userId: string | null) {
   return ['my-tickets', userId] as const;
+}
+
+export function ticketDetailQueryKey(userId: string | null, ticketCode: string | null) {
+  return ['ticket-detail', userId, ticketCode] as const;
 }
 
 /**

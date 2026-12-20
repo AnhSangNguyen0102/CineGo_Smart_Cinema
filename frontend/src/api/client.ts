@@ -1,5 +1,5 @@
 import axios, { AxiosError } from 'axios';
-import { useAuthStore } from '../store/authStore';
+import { readStoredAccessToken, useAuthStore } from '../store/authStore';
 
 const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';
 
@@ -11,19 +11,25 @@ export const apiClient = axios.create({
   timeout: 10000,
 });
 
-// Attach Bearer token if stored
+function extractBearerToken(headers: unknown): string | null {
+  if (!headers || typeof headers !== 'object') return null;
+  const headerObj = headers as Record<string, unknown> & { get?: (name: string) => unknown };
+  const raw =
+    typeof headerObj.get === 'function'
+      ? headerObj.get('Authorization')
+      : headerObj.Authorization ?? headerObj.authorization;
+  if (typeof raw === 'string' && raw.startsWith('Bearer ')) {
+    return raw.slice(7);
+  }
+  return null;
+}
+
+// Attach Bearer token from this tab's active auth store so requests stay bound
+// to the same session identity as React Query keys.
 apiClient.interceptors.request.use(
   (config) => {
-    let token = localStorage.getItem('cinego_token') || localStorage.getItem('access_token');
-    if (token) {
-      if (token.startsWith('{')) {
-        try {
-          const parsed = JSON.parse(token);
-          token = parsed?.state?.access_token || parsed?.access_token || null;
-        } catch {
-          token = null;
-        }
-      }
+    if (!extractBearerToken(config.headers)) {
+      const token = useAuthStore.getState().access_token;
       if (token) {
         config.headers.Authorization = `Bearer ${token}`;
       }
@@ -38,16 +44,21 @@ apiClient.interceptors.response.use(
   (response) => response,
   (error: AxiosError<{ detail?: string | Array<{ loc: string[]; msg: string; type: string }> }>) => {
     if (error.response?.status === 401) {
-      localStorage.removeItem('cinego_token');
-      localStorage.removeItem('access_token');
+      const sentToken = extractBearerToken(error.config?.headers);
       try {
-        useAuthStore.getState().logout();
+        const currentToken = useAuthStore.getState().access_token;
+        if (sentToken && sentToken === currentToken) {
+          const storedToken = readStoredAccessToken();
+          if (storedToken && storedToken !== sentToken) {
+            // Another tab already signed in with a newer session; adopt it without overwriting it.
+            void useAuthStore.persist?.rehydrate?.();
+          } else {
+            useAuthStore.getState().logout();
+            localStorage.removeItem('access_token');
+          }
+        }
       } catch {
         // Safe fallback if called before store init
-      }
-      // If unauthorized, redirect to /login only if not already on login page
-      if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
-        // Optional redirect: window.location.href = '/login';
       }
     }
 

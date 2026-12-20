@@ -253,6 +253,7 @@ describe('CheckoutPage', () => {
       expect(screen.getByText(/CG12345678/)).toBeDefined();
       expect(screen.getByText(/mô phỏng thất bại/)).toBeDefined();
     });
+    expect(useBookingStore.getState().orderId).toBe('order-123');
     expect((screen.getByRole('button', { name: 'Thêm Bắp rang bơ M' }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByLabelText('Mã giảm giá') as HTMLInputElement).disabled).toBe(true);
 

@@ -54,7 +54,7 @@ function generateIdempotencyKey(): string {
 export const CheckoutPage: React.FC = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { showtime, selectedSeats, holdIds, expiresAt, reset } = useBookingStore();
+  const { showtime, selectedSeats, holdIds, expiresAt, setOrderId, reset } = useBookingStore();
 
   // Wait for persist rehydration before deciding whether to redirect
   const [hasHydrated, setHasHydrated] = useState(() => {
@@ -300,6 +300,7 @@ export const CheckoutPage: React.FC = () => {
         voucher_code: appliedVoucher?.code,
       });
       setConfirmedOrder(order);
+      setOrderId(order.id);
       void queryClient.invalidateQueries({ queryKey: ['my-orders'] });
       // Fresh idempotency key for this newly created order
       idempotencyKeyRef.current = generateIdempotencyKey();

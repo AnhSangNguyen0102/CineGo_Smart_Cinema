@@ -7,6 +7,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import OrderDetailPage from './OrderDetailPage';
 import AuthInitializer from '../components/auth/AuthInitializer';
 import { useAuthStore } from '../store/authStore';
+import { useBookingStore } from '../store/bookingStore';
 import * as ordersApi from '../api/orders';
 import * as bookingApi from '../api/booking';
 import * as catalogApi from '../api/catalog';
@@ -160,6 +161,7 @@ describe('OrderDetailPage', () => {
 
   afterEach(() => {
     useAuthStore.getState().logout();
+    useBookingStore.getState().reset();
     cleanup();
   });
 
@@ -406,5 +408,108 @@ describe('OrderDetailPage', () => {
 
     expect(await screen.findByText('Không tìm thấy đơn hàng')).toBeDefined();
     expect(screen.queryByText('CGCONFIRMED12345')).toBeNull();
+  });
+
+  it('resets bookingStore on pay/cancel only when booking orderId matches, preserving a newer booking for the same showtime', async () => {
+    const showtimeMeta = {
+      id: 'st-1',
+      movieTitle: 'Interstellar',
+      cinemaName: 'CineGo Landmark 81',
+      hallName: 'Hall 2',
+      startAt: '2026-11-25T12:00:00Z',
+    };
+    const newerSeats = [{ id: 'seat-99', label: 'E1', price: 95000, seat_type: 'standard' }];
+
+    // 1. Newer reservation for the SAME showtime (no orderId yet) must be preserved when paying an older pending order
+    useBookingStore.getState().setShowtime(showtimeMeta);
+    useBookingStore.getState().setSelectedSeats(newerSeats);
+    useBookingStore.getState().setHolds(['hold-new-1'], '2026-11-25T11:55:00Z');
+
+    vi.mocked(ordersApi.getOrder).mockResolvedValue(pendingOrder);
+    vi.mocked(ordersApi.payOrder).mockResolvedValueOnce({
+      payment_id: 'pay-older',
+      order_id: 'ord-pending',
+      status: 'succeeded',
+      amount: 240000,
+      ticket_codes: ['TK_OLD'],
+      qr_tokens: ['qr-old'],
+    });
+
+    const { unmount } = renderOrderDetail('ord-pending');
+    await screen.findByText('CGPENDING9999999');
+    fireEvent.click(screen.getByRole('button', { name: /Thanh toán ngay/ }));
+    expect(await screen.findByText('Tickets Destination')).toBeDefined();
+
+    expect(useBookingStore.getState().showtime?.id).toBe('st-1');
+    expect(useBookingStore.getState().holdIds).toEqual(['hold-new-1']);
+    expect(useBookingStore.getState().selectedSeats).toEqual(newerSeats);
+    unmount();
+
+    // 2. Booking belonging to a DIFFERENT order for the same showtime is also preserved on cancel
+    useBookingStore.getState().setOrderId('ord-other');
+    vi.mocked(ordersApi.getOrder)
+      .mockResolvedValueOnce(pendingOrder)
+      .mockResolvedValueOnce({ ...pendingOrder, order_status: 'cancelled' });
+    vi.mocked(ordersApi.cancelOrder).mockResolvedValueOnce(undefined);
+
+    const second = renderOrderDetail('ord-pending');
+    await screen.findByText('CGPENDING9999999');
+    fireEvent.click(screen.getByRole('button', { name: /Hủy đơn hàng/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Xác nhận hủy/ }));
+    expect(await screen.findByText('Đã hủy')).toBeDefined();
+    expect(useBookingStore.getState().orderId).toBe('ord-other');
+    expect(useBookingStore.getState().holdIds).toEqual(['hold-new-1']);
+    second.unmount();
+
+    // 3. Booking whose orderId MATCHES the cancelled order IS reset
+    useBookingStore.getState().setOrderId('ord-pending');
+    vi.mocked(ordersApi.getOrder)
+      .mockResolvedValueOnce(pendingOrder)
+      .mockResolvedValueOnce({ ...pendingOrder, order_status: 'cancelled' });
+    vi.mocked(ordersApi.cancelOrder).mockResolvedValueOnce(undefined);
+
+    renderOrderDetail('ord-pending');
+    await screen.findByText('CGPENDING9999999');
+    fireEvent.click(screen.getByRole('button', { name: /Hủy đơn hàng/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Xác nhận hủy/ }));
+    expect(await screen.findByText('Đã hủy')).toBeDefined();
+    expect(useBookingStore.getState().showtime).toBeNull();
+    expect(useBookingStore.getState().holdIds).toEqual([]);
+    expect(useBookingStore.getState().orderId).toBeNull();
+  });
+
+  it('invalidates the seat-map query for targetShowtimeId after cancellation succeeds', async () => {
+    const sharedClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: 60_000 } },
+    });
+    const invalidateSpy = vi.spyOn(sharedClient, 'invalidateQueries');
+
+    vi.mocked(ordersApi.getOrder)
+      .mockResolvedValueOnce(pendingOrder)
+      .mockResolvedValueOnce({ ...pendingOrder, order_status: 'cancelled' });
+    vi.mocked(ordersApi.cancelOrder).mockResolvedValueOnce(undefined);
+
+    renderOrderDetail('ord-pending', sharedClient);
+    await screen.findByText('CGPENDING9999999');
+
+    fireEvent.click(screen.getByRole('button', { name: /Hủy đơn hàng/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Xác nhận hủy/ }));
+
+    await waitFor(() => {
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['seat-map', 'st-1'] });
+    });
+  });
+
+  it('passes issued ticket_codes to /tickets on paid order QR CTA', async () => {
+    vi.mocked(ordersApi.getOrder).mockResolvedValueOnce({
+      ...confirmedOrder,
+      ticket_codes: ['TK_OLD_1', 'TK_OLD_2'],
+    });
+
+    renderOrderDetail('ord-1');
+    await screen.findByText('CGCONFIRMED12345');
+
+    const ticketsLink = screen.getByRole('link', { name: /Xem vé QR của tôi/ });
+    expect(ticketsLink.getAttribute('href')).toBe('/tickets?tickets=TK_OLD_1%2CTK_OLD_2');
   });
 });

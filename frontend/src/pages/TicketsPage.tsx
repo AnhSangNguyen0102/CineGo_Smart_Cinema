@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useInfiniteQuery, useQueries } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Ticket,
@@ -13,6 +13,7 @@ import {
   Clock,
   Film,
   Hourglass,
+  Loader2,
   PartyPopper,
 } from 'lucide-react';
 import Navbar from '../components/layout/Navbar';
@@ -22,14 +23,14 @@ import EmptyState from '../components/ui/EmptyState';
 import ErrorState from '../components/ui/ErrorState';
 import { seatTypeLabel } from '../components/booking/seatTypes';
 import TicketDetailModal from '../components/tickets/TicketDetailModal';
-import { getMyTickets, TicketItem } from '../api/tickets';
+import { getMyTickets, getTicketDetail, TicketItem } from '../api/tickets';
 import {
   formatHallName,
   formatVietnamDateTime,
   formatVietnamTicketDate,
 } from '../utils/formatters';
 import { describeUpcoming, isTicketHistory, shortTicketCode } from '../utils/tickets';
-import { myTicketsQueryKey } from '../utils/customerCache';
+import { myTicketsQueryKey, ticketDetailQueryKey } from '../utils/customerCache';
 import { useAuthStore } from '../store/authStore';
 import { cn } from '../utils/cn';
 import { tmdbImage } from '../utils/tmdbImage';
@@ -62,6 +63,8 @@ const getStatusBadge = (ticket: TicketItem, now: Date) => {
   }
 };
 
+const TICKETS_PAGE_SIZE = 50;
+
 const TAB_LABELS: Record<TicketTab, string> = {
   upcoming: 'Sắp chiếu',
   history: 'Lịch sử',
@@ -71,12 +74,40 @@ const TAB_LABELS: Record<TicketTab, string> = {
 export const TicketsPage: React.FC = () => {
   const navigate = useNavigate();
   const userId = useAuthStore((s) => s.user?.id ?? null);
-  const [searchParams] = useSearchParams();
-  const [selectedTicketCode, setSelectedTicketCode] = useState<string | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [paramsOwnerUserId, setParamsOwnerUserId] = useState<string | null>(userId);
+  const [selectedTicket, setSelectedTicket] = useState<{
+    code: string;
+    userId: string | null;
+  } | null>(null);
   const [isBannerDismissed, setIsBannerDismissed] = useState(false);
   const [tab, setTab] = useState<TicketTab | null>(null);
+  const autoOpenedKeyRef = useRef<string | null>(null);
 
-  const newParam = searchParams.get('new') || '';
+  const selectedTicketCode =
+    selectedTicket && selectedTicket.userId === userId ? selectedTicket.code : null;
+  const selectTicket = (code: string | null) =>
+    setSelectedTicket(code ? { code, userId } : null);
+
+  // Close open ticket detail modal and clear URL ticket params whenever the account changes.
+  useEffect(() => {
+    if (paramsOwnerUserId === userId) return;
+    setParamsOwnerUserId(userId);
+    setSelectedTicket(null);
+    setTab(null);
+    setIsBannerDismissed(false);
+    autoOpenedKeyRef.current = null;
+    if (searchParams.has('tickets') || searchParams.has('ticket') || searchParams.has('new')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('tickets');
+      next.delete('ticket');
+      next.delete('new');
+      setSearchParams(next, { replace: true });
+    }
+  }, [userId, paramsOwnerUserId, searchParams, setSearchParams]);
+
+  const isSameAccountParams = paramsOwnerUserId === userId;
+  const newParam = isSameAccountParams ? searchParams.get('new') || '' : '';
   const newTicketCodes = useMemo(() => {
     if (!newParam) return new Set<string>();
     return new Set(
@@ -87,16 +118,103 @@ export const TicketsPage: React.FC = () => {
     );
   }, [newParam]);
 
+  const ticketsParam = isSameAccountParams
+    ? searchParams.get('tickets') || searchParams.get('ticket') || ''
+    : '';
+  const requestedTicketCodes = useMemo(() => {
+    if (!ticketsParam) return [];
+    const seen = new Set<string>();
+    const codes: string[] = [];
+    for (const raw of ticketsParam.split(',')) {
+      const code = raw.trim();
+      if (code && !seen.has(code)) {
+        seen.add(code);
+        codes.push(code);
+      }
+    }
+    return codes;
+  }, [ticketsParam]);
+
+  useEffect(() => {
+    if (!isSameAccountParams) return;
+    if (requestedTicketCodes.length === 0) {
+      autoOpenedKeyRef.current = null;
+      return;
+    }
+    const openKey = `${userId ?? 'anon'}:${ticketsParam}`;
+    if (autoOpenedKeyRef.current !== openKey) {
+      autoOpenedKeyRef.current = openKey;
+      setSelectedTicket({ code: requestedTicketCodes[0], userId });
+    }
+  }, [isSameAccountParams, userId, ticketsParam, requestedTicketCodes]);
+
   const {
-    data: tickets = [],
+    data: ticketPages,
     isLoading,
     isError,
     refetch,
-  } = useQuery<TicketItem[]>({
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+  } = useInfiniteQuery<TicketItem[]>({
     queryKey: myTicketsQueryKey(userId),
-    queryFn: () => getMyTickets(1, 50),
+    queryFn: ({ pageParam }) => getMyTickets(pageParam as number, TICKETS_PAGE_SIZE),
+    initialPageParam: 1,
+    getNextPageParam: (lastPage, allPages) =>
+      lastPage.length === TICKETS_PAGE_SIZE ? allPages.length + 1 : undefined,
     staleTime: 30 * 1000,
   });
+
+  const listedTickets = useMemo(() => {
+    if (!ticketPages?.pages) return [];
+    const seen = new Set<string>();
+    const flat: TicketItem[] = [];
+    for (const page of ticketPages.pages) {
+      for (const item of page) {
+        if (!seen.has(item.ticket_code)) {
+          seen.add(item.ticket_code);
+          flat.push(item);
+        }
+      }
+    }
+    return flat;
+  }, [ticketPages]);
+
+  const listedTicketCodes = useMemo(
+    () => new Set(listedTickets.map((t) => t.ticket_code)),
+    [listedTickets]
+  );
+
+  // Resolve handed-off order tickets that fall outside the fetched page window via GET /tickets/{code}.
+  const missingRequestedCodes = useMemo(() => {
+    if (isLoading || requestedTicketCodes.length === 0) return [];
+    return requestedTicketCodes.filter((code) => !listedTicketCodes.has(code));
+  }, [isLoading, requestedTicketCodes, listedTicketCodes]);
+
+  const requestedTicketQueries = useQueries({
+    queries: missingRequestedCodes.map((code) => ({
+      queryKey: ticketDetailQueryKey(userId, code),
+      queryFn: () => getTicketDetail(code),
+      staleTime: 30 * 1000,
+      retry: false,
+    })),
+  });
+
+  const tickets = useMemo(() => {
+    const extra = requestedTicketQueries
+      .map((q) => q.data)
+      .filter((item): item is TicketItem => Boolean(item) && !listedTicketCodes.has(item!.ticket_code));
+    if (extra.length === 0) return listedTickets;
+    const seen = new Set(listedTicketCodes);
+    const merged = [...listedTickets];
+    for (const item of extra) {
+      if (!seen.has(item.ticket_code)) {
+        seen.add(item.ticket_code);
+        merged.push(item);
+      }
+    }
+    return merged;
+  }, [listedTickets, listedTicketCodes, requestedTicketQueries]);
 
   // Upcoming: soonest first. History: most recent first.
   const { upcoming, history } = useMemo(() => {
@@ -283,9 +401,23 @@ export const TicketsPage: React.FC = () => {
                 ) : (
                   <p>Chưa có vé nào trong lịch sử.</p>
                 )}
+                {hasNextPage && (
+                  <div className="mt-4">
+                    <button
+                      type="button"
+                      disabled={isFetchingNextPage}
+                      onClick={() => fetchNextPage()}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-semibold text-white transition-colors disabled:opacity-50 cursor-pointer"
+                    >
+                      {isFetchingNextPage && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                      <span>Tải thêm vé</span>
+                    </button>
+                  </div>
+                )}
               </div>
             ) : (
               /* Two columns from 1024px, one on phones */
+              <>
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 {visibleTickets.map((ticket) => {
                   const isNew = newTicketCodes.has(ticket.ticket_code);
@@ -478,7 +610,7 @@ export const TicketsPage: React.FC = () => {
 
                               <button
                                 type="button"
-                                onClick={() => setSelectedTicketCode(ticket.ticket_code)}
+                                onClick={() => selectTicket(ticket.ticket_code)}
                                 className={cn(
                                   'inline-flex items-center justify-center gap-1.5 px-4 min-h-[44px] rounded-full text-xs font-bold transition-all duration-200 cursor-pointer shadow-md active:scale-95 shrink-0',
                                   isPast
@@ -498,6 +630,20 @@ export const TicketsPage: React.FC = () => {
                   );
                 })}
               </div>
+              {hasNextPage && (
+                <div className="mt-8 flex justify-center">
+                  <button
+                    type="button"
+                    disabled={isFetchingNextPage}
+                    onClick={() => fetchNextPage()}
+                    className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/15 hover:border-white/30 text-xs font-semibold text-slate-200 hover:text-white transition-colors disabled:opacity-50 cursor-pointer"
+                  >
+                    {isFetchingNextPage && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    <span>{isFetchingNextPage ? 'Đang tải thêm vé...' : 'Tải thêm vé'}</span>
+                  </button>
+                </div>
+              )}
+              </>
             )}
           </>
         )}
@@ -507,8 +653,8 @@ export const TicketsPage: React.FC = () => {
             ticketCode={selectedTicketCode}
             tickets={tickets}
             getBadge={(t) => getStatusBadge(t, new Date())}
-            onSelect={setSelectedTicketCode}
-            onClose={() => setSelectedTicketCode(null)}
+            onSelect={(code) => selectTicket(code)}
+            onClose={() => selectTicket(null)}
           />
         )}
       </main>

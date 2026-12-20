@@ -38,6 +38,17 @@ router = APIRouter(tags=["Orders & Payments"])
 def _order_response(db: Session, order: Order) -> OrderOut:
     items = db.scalars(select(OrderItem).where(OrderItem.order_id == order.id)).all()
     holds = db.scalars(select(SeatHold).where(SeatHold.order_id == order.id)).all()
+    ticket_codes = (
+        list(
+            db.scalars(
+                select(Ticket.ticket_code)
+                .where(Ticket.order_id == order.id)
+                .order_by(Ticket.ticket_code)
+            ).all()
+        )
+        if order.payment_status == "paid"
+        else []
+    )
     return OrderOut(
         id=order.id,
         order_code=order.order_code,
@@ -50,6 +61,7 @@ def _order_response(db: Session, order: Order) -> OrderOut:
         created_at=order.created_at,
         items=[OrderItemOut.model_validate(item) for item in items],
         seat_ids=[hold.seat_id for hold in holds],
+        ticket_codes=ticket_codes,
     )
 
 

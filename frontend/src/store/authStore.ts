@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
+import { createJSONStorage, persist } from 'zustand/middleware';
 import { TokenResponse, UserPublic } from '../types/auth';
 
 export interface AuthState {
@@ -10,18 +10,54 @@ export interface AuthState {
   isAuthenticated: boolean;
   login: (data: TokenResponse) => void;
   logout: () => void;
-  setUser: (user: UserPublic | null) => void;
+  setUser: (user: UserPublic | null, expectedToken?: string) => void;
   isTokenExpired: () => boolean;
 }
+
+const LOGGED_OUT_SLICE = {
+  access_token: null,
+  user: null,
+  expires_in: null,
+  token_expires_at: null,
+  isAuthenticated: false,
+} as const;
+
+export function readStoredAccessToken(): string | null {
+  try {
+    const raw = localStorage.getItem('cinego_token');
+    if (!raw) return null;
+    if (!raw.startsWith('{')) return raw;
+    const parsed = JSON.parse(raw);
+    const state = parsed?.state ?? parsed;
+    const token = typeof state?.access_token === 'string' ? state.access_token : null;
+    const expiresAt = typeof state?.token_expires_at === 'number' ? state.token_expires_at : null;
+    if (!token || (expiresAt && Date.now() >= expiresAt)) {
+      return null;
+    }
+    return token;
+  } catch {
+    return null;
+  }
+}
+
+const baseStorage = createJSONStorage<AuthState>(() => localStorage);
+const safeAuthStorage = baseStorage
+  ? {
+      ...baseStorage,
+      getItem: (name: string) => {
+        try {
+          return baseStorage.getItem(name);
+        } catch {
+          return null;
+        }
+      },
+    }
+  : undefined;
 
 export const useAuthStore = create<AuthState>()(
   persist(
     (set, get) => ({
-      access_token: null,
-      user: null,
-      expires_in: null,
-      token_expires_at: null,
-      isAuthenticated: false,
+      ...LOGGED_OUT_SLICE,
 
       login: (data: TokenResponse) => {
         const expiresInSec = typeof data.expires_in === 'number' ? data.expires_in : 1800;
@@ -36,19 +72,17 @@ export const useAuthStore = create<AuthState>()(
       },
 
       logout: () => {
-        set({
-          access_token: null,
-          user: null,
-          expires_in: null,
-          token_expires_at: null,
-          isAuthenticated: false,
-        });
+        set({ ...LOGGED_OUT_SLICE });
       },
 
-      setUser: (user: UserPublic | null) => {
+      setUser: (user: UserPublic | null, expectedToken?: string) => {
+        const currentToken = get().access_token;
+        if (expectedToken !== undefined && currentToken !== expectedToken) {
+          return;
+        }
         set({
           user,
-          isAuthenticated: Boolean(user && get().access_token && !get().isTokenExpired()),
+          isAuthenticated: Boolean(user && currentToken && !get().isTokenExpired()),
         });
       },
 
@@ -59,19 +93,30 @@ export const useAuthStore = create<AuthState>()(
     }),
     {
       name: 'cinego_token',
-      onRehydrateStorage: () => (state) => {
-        if (state) {
-          const isExpired = Boolean(state.token_expires_at && Date.now() >= state.token_expires_at);
-          if (isExpired) {
-            state.access_token = null;
-            state.user = null;
-            state.expires_in = null;
-            state.token_expires_at = null;
-            state.isAuthenticated = false;
-          } else {
-            state.isAuthenticated = Boolean(state.access_token && state.user);
-          }
+      storage: safeAuthStorage,
+      merge: (persistedState, currentState) => {
+        const persisted = persistedState as Partial<AuthState> | undefined;
+        const access_token = persisted?.access_token ?? null;
+        const user = persisted?.user ?? null;
+        const expires_in = persisted?.expires_in ?? null;
+        const token_expires_at = persisted?.token_expires_at ?? null;
+        const isExpired = Boolean(token_expires_at && Date.now() >= token_expires_at);
+
+        if (!access_token || !user || isExpired) {
+          return {
+            ...currentState,
+            ...LOGGED_OUT_SLICE,
+          };
         }
+
+        return {
+          ...currentState,
+          access_token,
+          user,
+          expires_in,
+          token_expires_at,
+          isAuthenticated: true,
+        };
       },
     }
   )

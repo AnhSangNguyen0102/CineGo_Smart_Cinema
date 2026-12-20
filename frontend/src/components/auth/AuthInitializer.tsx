@@ -1,12 +1,12 @@
 import React, { useEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { useAuthStore } from '../../store/authStore';
+import { readStoredAccessToken, useAuthStore } from '../../store/authStore';
 import { me } from '../../api/auth';
 import { clearCustomerQueryCache } from '../../utils/customerCache';
 
 export const AuthInitializer: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const queryClient = useQueryClient();
-  const { access_token, token_expires_at, user, logout, setUser } = useAuthStore();
+  const { access_token, user, logout, setUser } = useAuthStore();
   const userId = user?.id ?? null;
   const prevUserIdRef = useRef<string | null>(userId);
   const prevTokenRef = useRef<string | null>(access_token);
@@ -21,17 +21,37 @@ export const AuthInitializer: React.FC<{ children: React.ReactNode }> = ({ child
     }
   }, [userId, access_token, queryClient]);
 
-  // Keep auth state synchronized if another tab in the same browser logs out or switches accounts.
+  // Keep auth state synchronized with current localStorage without replaying destructive
+  // logout writes that could overwrite a newer sign-in from another tab.
   useEffect(() => {
     const handleStorage = (event: StorageEvent) => {
+      if (event.storageArea && event.storageArea !== window.localStorage) {
+        return;
+      }
       if (event.key !== 'cinego_token' && event.key !== 'access_token' && event.key !== null) {
         return;
       }
-      clearCustomerQueryCache(queryClient);
-      if (event.key === 'cinego_token' && event.newValue === null) {
-        useAuthStore.getState().logout();
+
+      const prevState = useAuthStore.getState();
+      const prevUserId = prevState.user?.id ?? null;
+      const prevToken = prevState.access_token;
+
+      const syncCache = () => {
+        const nextState = useAuthStore.getState();
+        const nextUserId = nextState.user?.id ?? null;
+        const nextToken = nextState.access_token;
+        if (prevUserId !== nextUserId || prevToken !== nextToken) {
+          clearCustomerQueryCache(queryClient, nextUserId);
+          prevUserIdRef.current = nextUserId;
+          prevTokenRef.current = nextToken;
+        }
+      };
+
+      const rehydration = useAuthStore.persist?.rehydrate?.();
+      if (rehydration && typeof (rehydration as Promise<void>).then === 'function') {
+        void (rehydration as Promise<void>).then(syncCache);
       } else {
-        void useAuthStore.persist?.rehydrate?.();
+        syncCache();
       }
     };
     window.addEventListener('storage', handleStorage);
@@ -39,11 +59,19 @@ export const AuthInitializer: React.FC<{ children: React.ReactNode }> = ({ child
   }, [queryClient]);
 
   useEffect(() => {
-    // If no token, nothing to revalidate
-    if (!access_token) return;
+    const { access_token: targetToken, token_expires_at: targetExpiresAt } =
+      useAuthStore.getState();
 
-    // If token is already expired, log out immediately
-    if (token_expires_at && Date.now() >= token_expires_at) {
+    // If no token, nothing to revalidate
+    if (!targetToken) return;
+
+    // If token is already expired, log out unless another tab already signed into a newer session
+    if (targetExpiresAt && Date.now() >= targetExpiresAt) {
+      const storedToken = readStoredAccessToken();
+      if (storedToken && storedToken !== targetToken) {
+        void useAuthStore.persist?.rehydrate?.();
+        return;
+      }
       clearCustomerQueryCache(queryClient);
       logout();
       return;
@@ -53,16 +81,22 @@ export const AuthInitializer: React.FC<{ children: React.ReactNode }> = ({ child
     // Call GET /auth/me to re-validate session with backend
     me()
       .then((userData) => {
-        if (!cancelled) {
-          setUser(userData);
+        if (!cancelled && useAuthStore.getState().access_token === targetToken) {
+          setUser(userData, targetToken);
         }
       })
       .catch((error) => {
-        if (!cancelled) {
-          console.warn('Session revalidation failed, logging out:', error);
-          clearCustomerQueryCache(queryClient);
-          logout();
+        if (cancelled || useAuthStore.getState().access_token !== targetToken) {
+          return;
         }
+        const storedToken = readStoredAccessToken();
+        if (storedToken && storedToken !== targetToken) {
+          void useAuthStore.persist?.rehydrate?.();
+          return;
+        }
+        console.warn('Session revalidation failed, logging out:', error);
+        clearCustomerQueryCache(queryClient);
+        logout();
       });
 
     return () => {

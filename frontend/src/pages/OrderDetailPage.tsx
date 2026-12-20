@@ -185,9 +185,9 @@ export const OrderDetailPage: React.FC = () => {
     }
   };
 
-  const clearMatchingBookingHold = (showtimeId: string) => {
+  const clearMatchingBookingOrder = (processedOrderId: string) => {
     const booking = useBookingStore.getState();
-    if (booking.showtime?.id === showtimeId) {
+    if (booking.orderId && booking.orderId === processedOrderId) {
       booking.reset();
     }
   };
@@ -208,7 +208,6 @@ export const OrderDetailPage: React.FC = () => {
     const targetOrderId = order.id;
     const targetRouteOrderId = orderId;
     const targetUserId = userId;
-    const targetShowtimeId = order.showtime_id;
 
     const isStillCurrent = () =>
       mountedRef.current &&
@@ -224,7 +223,7 @@ export const OrderDetailPage: React.FC = () => {
 
       if (res.status === 'succeeded') {
         idempotencyKeyRef.current = generateIdempotencyKey();
-        clearMatchingBookingHold(targetShowtimeId);
+        clearMatchingBookingOrder(res.order_id || targetOrderId);
         void queryClient.invalidateQueries({ queryKey: ['my-orders'] });
         void queryClient.invalidateQueries({ queryKey: ['my-tickets'] });
         void queryClient.invalidateQueries({ queryKey: ['order-detail'], refetchType: 'none' });
@@ -287,7 +286,7 @@ export const OrderDetailPage: React.FC = () => {
 
     try {
       await cancelOrder(targetOrderId);
-      clearMatchingBookingHold(targetShowtimeId);
+      clearMatchingBookingOrder(targetOrderId);
       if (isStillCurrent()) {
         setConfirmCancelOpen(false);
         setActionNotice('Đơn hàng đã được hủy và các ghế đang giữ đã được giải phóng.');
@@ -295,6 +294,7 @@ export const OrderDetailPage: React.FC = () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['my-orders'] }),
         queryClient.invalidateQueries({ queryKey: ['order-detail'] }),
+        queryClient.invalidateQueries({ queryKey: ['seat-map', targetShowtimeId] }),
       ]);
     } catch (err: unknown) {
       const status = (err as { response?: { status?: number } })?.response?.status;
@@ -327,6 +327,11 @@ export const OrderDetailPage: React.FC = () => {
   const orderStatusMeta = order ? getOrderStatusMeta(order.order_status) : null;
   const paymentStatusMeta = order ? getPaymentStatusMeta(order.payment_status) : null;
   const StatusIcon = order ? getOrderStatusIcon(order.order_status) : AlertCircle;
+  const orderTicketCodes = order?.ticket_codes ?? [];
+  const ticketsHref =
+    orderTicketCodes.length > 0
+      ? `/tickets?tickets=${encodeURIComponent(orderTicketCodes.join(','))}`
+      : '/tickets';
   const showtimeDate = showtime ? formatVietnamTicketDate(showtime.start_at) : null;
 
   return (
@@ -660,7 +665,7 @@ export const OrderDetailPage: React.FC = () => {
                       <span>Đơn hàng đã thanh toán thành công và vé điện tử đã được phát hành.</span>
                     </div>
                     <Link
-                      to="/tickets"
+                      to={ticketsHref}
                       className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-brand hover:bg-brand-600 text-white text-sm font-bold shadow-lg shadow-brand/25 transition-colors"
                     >
                       <Ticket className="w-4 h-4" />

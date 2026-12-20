@@ -234,6 +234,7 @@ class OrderOut(BaseModel):
     created_at: datetime
     items: list[OrderItemOut] = Field(default_factory=list)
     seat_ids: list[uuid.UUID] = Field(default_factory=list)
+    ticket_codes: list[str] = Field(default_factory=list)
 
 
 class PaymentRequest(BaseModel):

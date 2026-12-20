@@ -5,7 +5,11 @@ import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/re
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import TicketsPage from './TicketsPage';
+import AuthInitializer from '../components/auth/AuthInitializer';
+import { useAuthStore } from '../store/authStore';
+import { ticketDetailQueryKey } from '../utils/customerCache';
 import * as ticketsApi from '../api/tickets';
+import * as authApi from '../api/auth';
 
 vi.mock('../components/effects/AmbientEffects', () => ({ default: () => null }));
 vi.mock('../components/layout/Navbar', () => ({ default: () => null }));
@@ -16,19 +20,28 @@ vi.mock('../api/tickets', () => ({
   getTicketDetail: vi.fn(),
 }));
 
-function renderWithClient(ui: React.ReactElement, initialEntry = '/tickets') {
-  const queryClient = new QueryClient({
-    defaultOptions: {
-      queries: { retry: false, gcTime: 0 },
-    },
-  });
-  return render(
-    <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={[initialEntry]}>
-        {ui}
-      </MemoryRouter>
-    </QueryClientProvider>
-  );
+vi.mock('../api/auth', () => ({
+  me: vi.fn(),
+}));
+
+function renderWithClient(ui: React.ReactElement, initialEntry = '/tickets', queryClient?: QueryClient) {
+  const client =
+    queryClient ??
+    new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, gcTime: 0 },
+      },
+    });
+  return {
+    queryClient: client,
+    ...render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[initialEntry]}>
+          {ui}
+        </MemoryRouter>
+      </QueryClientProvider>
+    ),
+  };
 }
 
 const mockTickets: ticketsApi.TicketItem[] = [
@@ -92,6 +105,7 @@ describe('TicketsPage', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    useAuthStore.getState().logout();
     cleanup();
   });
 
@@ -318,5 +332,151 @@ describe('TicketsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Vé tiếp theo' }));
     expect(await screen.findByText('Ghế D6 (2/2)')).toBeDefined();
     expect(await screen.findByText('TK_ISSUED_2')).toBeDefined();
+  });
+
+  it('closes the open TicketDetailModal and evicts ticket-detail cache when switching accounts', async () => {
+    const userA = {
+      id: 'user-a',
+      full_name: 'Customer A',
+      email: 'a@example.com',
+      phone: null,
+      role: 'customer' as const,
+      status: 'active',
+      created_at: '2026-11-01T00:00:00Z',
+    };
+    const userB = {
+      id: 'user-b',
+      full_name: 'Customer B',
+      email: 'b@example.com',
+      phone: null,
+      role: 'customer' as const,
+      status: 'active',
+      created_at: '2026-11-02T00:00:00Z',
+    };
+
+    const sharedClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: 60_000, gcTime: 60_000 } },
+    });
+    useAuthStore.getState().login({
+      access_token: 'token-a',
+      token_type: 'bearer',
+      expires_in: 1800,
+      user: userA,
+    });
+    vi.mocked(authApi.me).mockResolvedValue(userA);
+    vi.mocked(ticketsApi.getMyTickets)
+      .mockResolvedValueOnce([mockTickets[0]])
+      .mockResolvedValueOnce([]);
+    vi.mocked(ticketsApi.getTicketDetail).mockResolvedValueOnce(mockTickets[0]);
+
+    const { rerender } = renderWithClient(
+      <AuthInitializer>
+        <TicketsPage />
+      </AuthInitializer>,
+      '/tickets',
+      sharedClient
+    );
+
+    await screen.findByText('Dune: Part Two');
+    fireEvent.click(screen.getByRole('button', { name: /xem qr/i }));
+    expect(await screen.findByRole('dialog')).toBeDefined();
+    expect(await screen.findByText('TK_ISSUED')).toBeDefined();
+    expect(sharedClient.getQueryData(ticketDetailQueryKey(userA.id, 'TK_ISSUED'))).toBeDefined();
+
+    // Switch account while TicketDetailModal is open
+    useAuthStore.getState().login({
+      access_token: 'token-b',
+      token_type: 'bearer',
+      expires_in: 1800,
+      user: userB,
+    });
+
+    rerender(
+      <QueryClientProvider client={sharedClient}>
+        <MemoryRouter initialEntries={['/tickets']}>
+          <AuthInitializer>
+            <TicketsPage />
+          </AuthInitializer>
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    expect(sharedClient.getQueryData(ticketDetailQueryKey(userA.id, 'TK_ISSUED'))).toBeUndefined();
+    expect(await screen.findByText('Chưa có vé nào')).toBeDefined();
+  });
+
+  it('resolves handed-off order tickets outside the newest 50 via getTicketDetail and opens QR modal with sibling navigation', async () => {
+    const olderTicket1: ticketsApi.TicketItem = {
+      ticket_code: 'TK_OLD_1',
+      status: 'issued',
+      movie_title: 'Advance Premiere',
+      cinema_name: 'CineGo Landmark 81',
+      hall_name: 'Hall 3',
+      start_at: '2026-12-10T12:00:00Z',
+      seat_label: 'C4',
+      qr_token: 'qr-old-1',
+      checked_in_at: null,
+    };
+    const olderTicket2: ticketsApi.TicketItem = {
+      ...olderTicket1,
+      ticket_code: 'TK_OLD_2',
+      seat_label: 'C5',
+      qr_token: 'qr-old-2',
+    };
+
+    // Page 1 contains only newer tickets (neither TK_OLD_1 nor TK_OLD_2)
+    vi.mocked(ticketsApi.getMyTickets).mockResolvedValueOnce([mockTickets[0]]);
+    vi.mocked(ticketsApi.getTicketDetail).mockImplementation(async (code) => {
+      if (code === 'TK_OLD_1') return olderTicket1;
+      if (code === 'TK_OLD_2') return olderTicket2;
+      throw new Error('Not found');
+    });
+
+    renderWithClient(<TicketsPage />, '/tickets?tickets=TK_OLD_1,TK_OLD_2');
+
+    // Modal auto-opens for the first handed-off ticket
+    expect(await screen.findByRole('dialog')).toBeDefined();
+    expect(await screen.findByText('TK_OLD_1')).toBeDefined();
+    expect(await screen.findByText('Ghế C4 (1/2)')).toBeDefined();
+
+    // Sibling flipping works across both handed-off tickets
+    fireEvent.click(screen.getByRole('button', { name: 'Vé tiếp theo' }));
+    expect(await screen.findByText('Ghế C5 (2/2)')).toBeDefined();
+    expect(await screen.findByText('TK_OLD_2')).toBeDefined();
+  });
+
+  it('supports loading more tickets when page 1 reaches the 50-ticket limit', async () => {
+    const page1: ticketsApi.TicketItem[] = Array.from({ length: 50 }, (_, idx) => ({
+      ...mockTickets[0],
+      ticket_code: `TK_P1_${idx + 1}`,
+      seat_label: `A${idx + 1}`,
+    }));
+    const page2: ticketsApi.TicketItem[] = [
+      {
+        ...mockTickets[0],
+        ticket_code: 'TK_P2_51',
+        movie_title: 'Page Two Movie',
+        seat_label: 'Z9',
+      },
+    ];
+
+    vi.mocked(ticketsApi.getMyTickets)
+      .mockResolvedValueOnce(page1)
+      .mockResolvedValueOnce(page2);
+
+    renderWithClient(<TicketsPage />);
+
+    expect(await screen.findByText('A1')).toBeDefined();
+    const loadMoreBtn = screen.getByRole('button', { name: /Tải thêm vé/ });
+    fireEvent.click(loadMoreBtn);
+
+    await waitFor(() => {
+      expect(ticketsApi.getMyTickets).toHaveBeenCalledWith(2, 50);
+    });
+    expect(await screen.findByText('Page Two Movie')).toBeDefined();
+    expect(screen.queryByRole('button', { name: /Tải thêm vé/ })).toBeNull();
   });
 });

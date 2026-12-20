@@ -41,6 +41,7 @@ export interface OrderResponse {
   created_at: string;
   items: OrderItemResponse[];
   seat_ids: string[];
+  ticket_codes?: string[];
 }
 
 export interface PaymentPayload {
@@ -83,6 +84,7 @@ function normalizeOrder(data: OrderResponse): OrderResponse {
       amount: Number(item.amount),
     })),
     seat_ids: data.seat_ids || [],
+    ticket_codes: data.ticket_codes || [],
   };
 }
 

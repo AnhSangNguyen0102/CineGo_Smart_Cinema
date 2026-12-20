@@ -1,0 +1,324 @@
+// @vitest-environment jsdom
+import React from 'react';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { act, cleanup, render, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import AxiosMockAdapter from 'axios-mock-adapter';
+import AuthInitializer from './AuthInitializer';
+import { useAuthStore } from '../../store/authStore';
+import * as authApi from '../../api/auth';
+import apiClient from '../../api/client';
+import {
+  myOrdersQueryKey,
+  myTicketsQueryKey,
+  orderDetailQueryKey,
+  ticketDetailQueryKey,
+} from '../../utils/customerCache';
+
+vi.mock('../../api/auth', () => ({
+  me: vi.fn(),
+}));
+
+const userA = {
+  id: 'user-a',
+  full_name: 'Customer A',
+  email: 'a@example.com',
+  phone: null,
+  role: 'customer' as const,
+  status: 'active',
+  created_at: '2026-11-01T00:00:00Z',
+};
+
+const userB = {
+  id: 'user-b',
+  full_name: 'Customer B',
+  email: 'b@example.com',
+  phone: null,
+  role: 'customer' as const,
+  status: 'active',
+  created_at: '2026-11-02T00:00:00Z',
+};
+
+function serializeSession(token: string, user: typeof userA) {
+  return JSON.stringify({
+    state: {
+      access_token: token,
+      user,
+      expires_in: 1800,
+      token_expires_at: Date.now() + 1800 * 1000,
+      isAuthenticated: true,
+    },
+    version: 0,
+  });
+}
+
+function seedCustomerCaches(queryClient: QueryClient, userId: string) {
+  queryClient.setQueryData(myOrdersQueryKey(userId, 1, 20), [{ id: 'o1' }]);
+  queryClient.setQueryData(orderDetailQueryKey(userId, 'o1'), { id: 'o1' });
+  queryClient.setQueryData(myTicketsQueryKey(userId), { pages: [[]], pageParams: [1] });
+  queryClient.setQueryData(ticketDetailQueryKey(userId, 'TK1'), { ticket_code: 'TK1' });
+}
+
+describe('AuthInitializer & session synchronization', () => {
+  let queryClient: QueryClient;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: 60_000 } },
+    });
+    useAuthStore.getState().logout();
+    window.localStorage.clear();
+  });
+
+  afterEach(() => {
+    useAuthStore.getState().logout();
+    window.localStorage.clear();
+    cleanup();
+  });
+
+  it('logs out in memory and clears customer caches when localStorage.clear() fires event.key === null without writing back to localStorage', async () => {
+    useAuthStore.getState().login({
+      access_token: 'token-a',
+      token_type: 'bearer',
+      expires_in: 1800,
+      user: userA,
+    });
+    vi.mocked(authApi.me).mockResolvedValue(userA);
+    seedCustomerCaches(queryClient, userA.id);
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AuthInitializer>
+          <div>App</div>
+        </AuthInitializer>
+      </QueryClientProvider>
+    );
+
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem');
+    window.localStorage.clear();
+    setItemSpy.mockClear();
+
+    await act(async () => {
+      window.dispatchEvent(new StorageEvent('storage', { key: null, newValue: null }));
+    });
+
+    await waitFor(() => {
+      expect(useAuthStore.getState().isAuthenticated).toBe(false);
+    });
+    expect(useAuthStore.getState().access_token).toBeNull();
+    expect(useAuthStore.getState().user).toBeNull();
+    expect(setItemSpy).not.toHaveBeenCalled();
+    expect(queryClient.getQueryData(myOrdersQueryKey(userA.id, 1, 20))).toBeUndefined();
+    expect(queryClient.getQueryData(orderDetailQueryKey(userA.id, 'o1'))).toBeUndefined();
+    expect(queryClient.getQueryData(myTicketsQueryKey(userA.id))).toBeUndefined();
+    expect(queryClient.getQueryData(ticketDetailQueryKey(userA.id, 'TK1'))).toBeUndefined();
+
+    setItemSpy.mockRestore();
+  });
+
+  it('logs out in memory when cinego_token is removed and storage stays empty without writing back', async () => {
+    useAuthStore.getState().login({
+      access_token: 'token-a',
+      token_type: 'bearer',
+      expires_in: 1800,
+      user: userA,
+    });
+    vi.mocked(authApi.me).mockResolvedValue(userA);
+    seedCustomerCaches(queryClient, userA.id);
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AuthInitializer>
+          <div>App</div>
+        </AuthInitializer>
+      </QueryClientProvider>
+    );
+
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem');
+    window.localStorage.removeItem('cinego_token');
+    setItemSpy.mockClear();
+
+    await act(async () => {
+      window.dispatchEvent(new StorageEvent('storage', { key: 'cinego_token', newValue: null }));
+    });
+
+    await waitFor(() => {
+      expect(useAuthStore.getState().isAuthenticated).toBe(false);
+    });
+    expect(setItemSpy).not.toHaveBeenCalled();
+    expect(queryClient.getQueryData(ticketDetailQueryKey(userA.id, 'TK1'))).toBeUndefined();
+
+    setItemSpy.mockRestore();
+  });
+
+  it('adopts a newer sign-in from localStorage instead of replaying logout on a delayed removal event', async () => {
+    useAuthStore.getState().login({
+      access_token: 'token-a',
+      token_type: 'bearer',
+      expires_in: 1800,
+      user: userA,
+    });
+    vi.mocked(authApi.me).mockResolvedValue(userA);
+    seedCustomerCaches(queryClient, userA.id);
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AuthInitializer>
+          <div>App</div>
+        </AuthInitializer>
+      </QueryClientProvider>
+    );
+
+    // Another tab removed cinego_token and then signed in as userB before this tab processed the removal event
+    const serializedB = serializeSession('token-b', userB);
+    window.localStorage.setItem('cinego_token', serializedB);
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem');
+
+    await act(async () => {
+      window.dispatchEvent(new StorageEvent('storage', { key: 'cinego_token', newValue: null }));
+    });
+
+    await waitFor(() => {
+      expect(useAuthStore.getState().user?.id).toBe(userB.id);
+    });
+    expect(useAuthStore.getState().access_token).toBe('token-b');
+    expect(useAuthStore.getState().isAuthenticated).toBe(true);
+    expect(setItemSpy).not.toHaveBeenCalled();
+    expect(window.localStorage.getItem('cinego_token')).toBe(serializedB);
+    expect(queryClient.getQueryData(myOrdersQueryKey(userA.id, 1, 20))).toBeUndefined();
+
+    setItemSpy.mockRestore();
+  });
+
+  it('ignores stale mount-time me() resolution after the tab adopts session B', async () => {
+    let resolveMeA!: (u: typeof userA) => void;
+    vi.mocked(authApi.me).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveMeA = resolve;
+        })
+    );
+
+    useAuthStore.getState().login({
+      access_token: 'token-a',
+      token_type: 'bearer',
+      expires_in: 1800,
+      user: userA,
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AuthInitializer>
+          <div>App</div>
+        </AuthInitializer>
+      </QueryClientProvider>
+    );
+
+    // Tab adopts session B via storage event while A's me() is still pending
+    window.localStorage.setItem('cinego_token', serializeSession('token-b', userB));
+    await act(async () => {
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: 'cinego_token',
+          newValue: window.localStorage.getItem('cinego_token'),
+        })
+      );
+    });
+
+    expect(useAuthStore.getState().user?.id).toBe(userB.id);
+    expect(useAuthStore.getState().access_token).toBe('token-b');
+
+    // Now stale me() for A resolves
+    await act(async () => {
+      resolveMeA(userA);
+      await Promise.resolve();
+    });
+
+    // Session B's profile and token must remain intact
+    expect(useAuthStore.getState().user?.id).toBe(userB.id);
+    expect(useAuthStore.getState().access_token).toBe('token-b');
+    expect(useAuthStore.getState().isAuthenticated).toBe(true);
+  });
+
+  it('ignores stale mount-time me() rejection after the tab adopts session B', async () => {
+    let rejectMeA!: (err: Error) => void;
+    vi.mocked(authApi.me).mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          rejectMeA = reject;
+        })
+    );
+
+    useAuthStore.getState().login({
+      access_token: 'token-a',
+      token_type: 'bearer',
+      expires_in: 1800,
+      user: userA,
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AuthInitializer>
+          <div>App</div>
+        </AuthInitializer>
+      </QueryClientProvider>
+    );
+
+    // Tab adopts session B
+    window.localStorage.setItem('cinego_token', serializeSession('token-b', userB));
+    await act(async () => {
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: 'cinego_token',
+          newValue: window.localStorage.getItem('cinego_token'),
+        })
+      );
+    });
+
+    seedCustomerCaches(queryClient, userB.id);
+
+    await act(async () => {
+      rejectMeA(new Error('401 Unauthorized'));
+      await Promise.resolve();
+    });
+
+    expect(useAuthStore.getState().user?.id).toBe(userB.id);
+    expect(useAuthStore.getState().access_token).toBe('token-b');
+    expect(useAuthStore.getState().isAuthenticated).toBe(true);
+    expect(queryClient.getQueryData(myOrdersQueryKey(userB.id, 1, 20))).toEqual([{ id: 'o1' }]);
+  });
+
+  it('binds apiClient Authorization header to the tab authStore and prevents stale 401 from clobbering a newer login', async () => {
+    const mock = new AxiosMockAdapter(apiClient);
+    try {
+      useAuthStore.getState().login({
+        access_token: 'token-a',
+        token_type: 'bearer',
+        expires_in: 1800,
+        user: userA,
+      });
+
+      // Another tab writes userB into localStorage BEFORE this tab handles the storage event
+      const serializedB = serializeSession('token-b', userB);
+      window.localStorage.setItem('cinego_token', serializedB);
+
+      let capturedAuthHeader: unknown;
+      mock.onGet('/orders').reply((config) => {
+        capturedAuthHeader = config.headers?.Authorization;
+        return [401, { detail: 'Session revoked' }];
+      });
+
+      await expect(apiClient.get('/orders')).rejects.toThrow('Session revoked');
+
+      // Request used this tab's bound token-a (not out-of-sync token-b from localStorage)
+      expect(capturedAuthHeader).toBe('Bearer token-a');
+      // 401 saw newer token-b in localStorage and adopted it instead of calling logout()
+      expect(window.localStorage.getItem('cinego_token')).toBe(serializedB);
+      expect(useAuthStore.getState().access_token).toBe('token-b');
+      expect(useAuthStore.getState().user?.id).toBe(userB.id);
+    } finally {
+      mock.restore();
+    }
+  });
+});
