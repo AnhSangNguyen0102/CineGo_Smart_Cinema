@@ -241,7 +241,7 @@ class OrderItemOut(BaseModel):
     amount: Decimal
 
 
-class OrderOut(BaseModel):
+class AdminOrderOut(BaseModel):
     id: uuid.UUID
     order_code: str
     showtime_id: uuid.UUID
@@ -258,9 +258,12 @@ class OrderOut(BaseModel):
     items: list[OrderItemOut] = Field(default_factory=list)
     seat_ids: list[uuid.UUID] = Field(default_factory=list)
     seat_labels: list[str] = Field(default_factory=list)
-    ticket_codes: list[str] = Field(default_factory=list)
     user_email: str | None = None
     user_full_name: str | None = None
+
+
+class OrderOut(AdminOrderOut):
+    ticket_codes: list[str] = Field(default_factory=list)
 
 
 class PaymentRequest(BaseModel):

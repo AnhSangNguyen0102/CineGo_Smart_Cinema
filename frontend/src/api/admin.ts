@@ -357,14 +357,16 @@ export async function updateAdminVoucher(
   return data;
 }
 
+export type AdminOrderResponse = Omit<OrderResponse, 'ticket_codes'>;
+
 export async function listAdminOrders(params?: {
   q?: string;
   order_status?: string;
   payment_status?: string;
   page?: number;
   page_size?: number;
-}): Promise<OrderResponse[]> {
-  const { data } = await apiClient.get<OrderResponse[]>('/admin/orders', { params });
+}): Promise<AdminOrderResponse[]> {
+  const { data } = await apiClient.get<AdminOrderResponse[]>('/admin/orders', { params });
   return (data || []).map((order) => ({
     ...order,
     subtotal: Number(order.subtotal),

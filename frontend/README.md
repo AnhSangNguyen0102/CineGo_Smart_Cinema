@@ -119,7 +119,7 @@ Hệ thống được khởi tạo sẵn các tài khoản demo (mật khẩu ch
    - Hiển thị danh sách vé đã đặt với đầy đủ 9 trường thông tin (`TicketOut`).
    - Thời gian hiển thị chuẩn múi giờ Việt Nam (`Asia/Ho_Chi_Minh` - `DD/MM/YYYY HH:mm`).
    - Badge trạng thái tiếng Việt: **Đã phát hành**, **Đã check-in**, **Hết hạn**, **Đã hủy**.
-   - Làm nổi bật vé vừa thanh toán thành công thông qua query param `?new=...` hoặc mở thẳng vé QR được chuyển từ trang chi tiết đơn hàng qua `?tickets=...` (tự tra cứu vé nếu nằm ngoài 50 vé mới nhất).
+   - Làm nổi bật vé vừa thanh toán thành công và mở thẳng vé QR được chuyển từ trang chi tiết đơn hàng qua router state (không đưa mã vé vào URL lịch sử trình duyệt; tự tra cứu vé nếu nằm ngoài 50 vé mới nhất).
    - Hỗ trợ phân trang tải thêm vé (`Tải thêm`) và giữ nguyên danh sách đã tải khi tải trang kế tiếp thất bại.
    - Bấm vào từng vé để mở Modal chi tiết kèm mã QR khổ lớn phục vụ việc soát vé.
 

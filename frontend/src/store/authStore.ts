@@ -98,6 +98,16 @@ export const useAuthStore = create<AuthState>()(
           if (currentToken !== expectedToken || readStoredAccessToken() !== expectedToken) {
             return;
           }
+        } else if (user !== null) {
+          // Even without an explicit expectedToken, never write a profile against a missing
+          // or superseded session.
+          if (!currentToken || readStoredAccessToken() !== currentToken) {
+            return;
+          }
+        }
+        if (user !== null && currentState.user && currentState.user.id !== user.id) {
+          // Never pair a profile belonging to one account with another account's active token.
+          return;
         }
         const nextAuthenticated = Boolean(user && currentToken && !currentState.isTokenExpired());
         if (

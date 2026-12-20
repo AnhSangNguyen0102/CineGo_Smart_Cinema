@@ -759,7 +759,9 @@ def test_catalog_language_vouchers_smart_seat_staff_checkin_and_admin_crud() -> 
         assert client.get("/api/v1/admin/food", headers=admin_headers).status_code == 200
         assert client.get("/api/v1/admin/vouchers", headers=admin_headers).status_code == 200
         assert len(client.get(f"/api/v1/admin/users?q={cust_email}", headers=admin_headers).json()) == 1
-        assert len(client.get(f"/api/v1/admin/orders?q={order_data['order_code']}", headers=admin_headers).json()) == 1
+        admin_orders = client.get(f"/api/v1/admin/orders?q={order_data['order_code']}", headers=admin_headers).json()
+        assert len(admin_orders) == 1
+        assert "ticket_codes" not in admin_orders[0]
         assert client.patch(f"/api/v1/admin/seats/{seat1_id}", headers=admin_headers, json={"seat_type": "vip", "price_modifier": 20000}).status_code == 409
         assert client.patch(f"/api/v1/admin/seats/{seat5_id}", headers=admin_headers, json={"seat_type": "vip", "price_modifier": 20000}).status_code == 200
         assert client.patch(f"/api/v1/admin/showtimes/{st_future_id}", headers=admin_headers, json={"base_price": 110000}).status_code == 200

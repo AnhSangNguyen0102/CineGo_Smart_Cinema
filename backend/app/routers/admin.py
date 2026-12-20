@@ -22,7 +22,7 @@ from app.models import (
     User,
     Voucher,
 )
-from app.routers.orders import _order_response
+from app.routers.orders import _admin_order_response
 from app.routers.seats import seat_socket_manager
 from app.schemas import (
     AdminCinemaCreate,
@@ -36,6 +36,7 @@ from app.schemas import (
     AdminHallStatusUpdate,
     AdminMovieCreate,
     AdminMovieUpdate,
+    AdminOrderOut,
     AdminSeatLayoutCreate,
     AdminSeatOut,
     AdminSeatStatusUpdate,
@@ -50,7 +51,6 @@ from app.schemas import (
     DashboardOut,
     FoodOut,
     MovieOut,
-    OrderOut,
     PublicVoucherOut,
     ShowtimeOccupancyPoint,
     TopMoviePoint,
@@ -780,7 +780,7 @@ def update_user(
     return target
 
 
-@router.get("/orders", response_model=list[OrderOut])
+@router.get("/orders", response_model=list[AdminOrderOut])
 def list_all_orders(
     user: AdminUser,
     db: DbSession,
@@ -789,7 +789,7 @@ def list_all_orders(
     payment_status: str | None = Query(default=None),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=50, ge=1, le=100),
-) -> list[OrderOut]:
+) -> list[AdminOrderOut]:
     del user
     query = select(Order).join(User, Order.user_id == User.id)
     if q:
@@ -810,7 +810,7 @@ def list_all_orders(
         .offset((page - 1) * page_size)
         .limit(page_size)
     ).all()
-    return [_order_response(db, order) for order in orders]
+    return [_admin_order_response(db, order) for order in orders]
 
 
 @router.patch("/orders/{order_id}/cancel", status_code=status.HTTP_204_NO_CONTENT)

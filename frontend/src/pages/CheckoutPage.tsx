@@ -54,7 +54,8 @@ function generateIdempotencyKey(): string {
 export const CheckoutPage: React.FC = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { showtime, selectedSeats, holdIds, expiresAt, setOrderId, reset } = useBookingStore();
+  const { showtime, selectedSeats, holdIds, expiresAt, orderId, setOrderId, reset } =
+    useBookingStore();
 
   // Wait for persist rehydration before deciding whether to redirect
   const [hasHydrated, setHasHydrated] = useState(() => {
@@ -151,6 +152,7 @@ export const CheckoutPage: React.FC = () => {
   // so the redirect below does not send the user home instead.
   const leavingRef = useRef(false);
   const mountedRef = useRef(true);
+  const localOrderIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -159,14 +161,24 @@ export const CheckoutPage: React.FC = () => {
     };
   }, []);
 
-  // 2. Redirect to home only after rehydration finishes, if there are no holdIds in store and it wasn't due to expiration
+  const hasStoredPendingOrder = Boolean(
+    hasHydrated && orderId && !confirmedOrder && localOrderIdRef.current !== orderId
+  );
+
+  // 2. After rehydration, resume any already-created pending order on its detail page rather than
+  // letting CheckoutPage attempt to create a duplicate order; otherwise redirect home if no holds exist.
   useEffect(() => {
     if (!hasHydrated || leavingRef.current) return;
+    if (orderId && !confirmedOrder && localOrderIdRef.current !== orderId) {
+      leavingRef.current = true;
+      navigate(`/orders/${orderId}`, { replace: true });
+      return;
+    }
     if (isExpired) return;
     if (!holdIds || holdIds.length === 0) {
       navigate('/', { replace: true });
     }
-  }, [hasHydrated, holdIds, isExpired, navigate]);
+  }, [hasHydrated, orderId, confirmedOrder, holdIds, isExpired, navigate]);
 
   // 3. Fetch available food items
   const {
@@ -297,10 +309,16 @@ export const CheckoutPage: React.FC = () => {
   // Step A: create the order (POST /orders). Returns null when it failed.
   const createOrderStep = async (): Promise<OrderResponse | null> => {
     if (!showtime || selectedSeats.length === 0) return null;
+    const initialBooking = useBookingStore.getState();
+    if (initialBooking.orderId) {
+      leavingRef.current = true;
+      navigate(`/orders/${initialBooking.orderId}`, { replace: true });
+      return null;
+    }
+
     setIsCreatingOrder(true);
     setCreateOrderError(null);
 
-    const initialBooking = useBookingStore.getState();
     const capturedShowtimeId = initialBooking.showtime?.id ?? null;
     const capturedExpiresAt = initialBooking.expiresAt;
     const capturedHoldIds = [...initialBooking.holdIds];
@@ -328,6 +346,9 @@ export const CheckoutPage: React.FC = () => {
       void queryClient.invalidateQueries({ queryKey: ['my-orders'] });
       if (!isSameBooking()) {
         return null;
+      }
+      if (mountedRef.current) {
+        localOrderIdRef.current = order.id;
       }
       setOrderId(order.id);
       if (!mountedRef.current) {
@@ -462,8 +483,8 @@ export const CheckoutPage: React.FC = () => {
   const isLocked = Boolean(confirmedOrder);
   const metaLine = [showtime?.language, showtime?.ageRating].filter(Boolean).join(' • ');
 
-  // While store is rehydrating from sessionStorage, show clean loading view
-  if (!hasHydrated) {
+  // While store is rehydrating from sessionStorage or redirecting to a stored pending order, show clean loading view
+  if (!hasHydrated || hasStoredPendingOrder) {
     return (
       <div className="relative min-h-screen bg-transparent text-cinema-text flex flex-col overflow-x-clip">
         <Navbar />
@@ -934,8 +955,13 @@ export const CheckoutPage: React.FC = () => {
                 <p className="text-[11px] text-cinema-muted">
                   <Lock className="inline w-3 h-3 mr-1 -mt-0.5" />
                   Đơn{' '}
-                  <span className="font-mono text-accent-gold">{confirmedOrder.order_code}</span> đã
-                  được tạo; bắp nước và mã giảm giá đã khóa.
+                  <Link
+                    to={`/orders/${confirmedOrder.id}`}
+                    className="font-mono text-accent-gold underline underline-offset-2 hover:text-white transition-colors"
+                  >
+                    {confirmedOrder.order_code}
+                  </Link>{' '}
+                  đã được tạo; bắp nước và mã giảm giá đã khóa.
                 </p>
               )}
 

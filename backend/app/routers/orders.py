@@ -26,6 +26,7 @@ from app.models import (
 )
 from app.routers.seats import seat_socket_manager
 from app.schemas import (
+    AdminOrderOut,
     OrderCreateRequest,
     OrderItemOut,
     OrderOut,
@@ -39,13 +40,12 @@ from app.security import sign_ticket
 router = APIRouter(tags=["Orders & Payments"])
 
 
-def _order_response(db: Session, order: Order) -> OrderOut:
+def _build_order_fields(db: Session, order: Order, *, include_ticket_codes: bool) -> dict[str, object]:
     items = db.scalars(select(OrderItem).where(OrderItem.order_id == order.id)).all()
     holds = db.scalars(select(SeatHold).where(SeatHold.order_id == order.id)).all()
-    tickets = db.scalars(select(Ticket).where(Ticket.order_id == order.id)).all()
-    ticket_codes = (
-        sorted(ticket.ticket_code for ticket in tickets)
-        if order.payment_status == "paid"
+    tickets = (
+        db.scalars(select(Ticket).where(Ticket.order_id == order.id)).all()
+        if (include_ticket_codes or not holds)
         else []
     )
 
@@ -89,27 +89,41 @@ def _order_response(db: Session, order: Order) -> OrderOut:
         for item in items
     ]
 
-    return OrderOut(
-        id=order.id,
-        order_code=order.order_code,
-        showtime_id=order.showtime_id,
-        movie_title=movie.title if movie else None,
-        cinema_name=cinema.name if cinema else None,
-        hall_name=hall.name if hall else None,
-        showtime_start_at=showtime.start_at if showtime else None,
-        subtotal=order.subtotal,
-        discount=order.discount,
-        total=order.total,
-        payment_status=order.payment_status,
-        order_status=order.order_status,
-        created_at=order.created_at,
-        items=item_outs,
-        seat_ids=seat_ids,
-        seat_labels=seat_labels,
-        ticket_codes=ticket_codes,
-        user_email=owner.email if owner else None,
-        user_full_name=owner.full_name if owner else None,
-    )
+    fields: dict[str, object] = {
+        "id": order.id,
+        "order_code": order.order_code,
+        "showtime_id": order.showtime_id,
+        "movie_title": movie.title if movie else None,
+        "cinema_name": cinema.name if cinema else None,
+        "hall_name": hall.name if hall else None,
+        "showtime_start_at": showtime.start_at if showtime else None,
+        "subtotal": order.subtotal,
+        "discount": order.discount,
+        "total": order.total,
+        "payment_status": order.payment_status,
+        "order_status": order.order_status,
+        "created_at": order.created_at,
+        "items": item_outs,
+        "seat_ids": seat_ids,
+        "seat_labels": seat_labels,
+        "user_email": owner.email if owner else None,
+        "user_full_name": owner.full_name if owner else None,
+    }
+    if include_ticket_codes:
+        fields["ticket_codes"] = (
+            sorted(ticket.ticket_code for ticket in tickets)
+            if order.payment_status == "paid"
+            else []
+        )
+    return fields
+
+
+def _admin_order_response(db: Session, order: Order) -> AdminOrderOut:
+    return AdminOrderOut(**_build_order_fields(db, order, include_ticket_codes=False))
+
+
+def _order_response(db: Session, order: Order) -> OrderOut:
+    return OrderOut(**_build_order_fields(db, order, include_ticket_codes=True))
 
 
 def _voucher_discount(voucher: Voucher | None, subtotal: Decimal, now: datetime) -> Decimal | None:

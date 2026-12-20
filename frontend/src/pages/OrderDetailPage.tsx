@@ -228,10 +228,12 @@ export const OrderDetailPage: React.FC = () => {
         void queryClient.invalidateQueries({ queryKey: ['my-tickets'] });
         void queryClient.invalidateQueries({ queryKey: ['order-detail'], refetchType: 'none' });
         if (isStillCurrent()) {
-          const ticketParam = res.ticket_codes?.length
-            ? `?new=${encodeURIComponent(res.ticket_codes.join(','))}`
-            : '';
-          navigate(`/tickets${ticketParam}`, { replace: true });
+          navigate('/tickets', {
+            replace: true,
+            state: res.ticket_codes?.length
+              ? { newTicketCodes: res.ticket_codes, ownerUserId: targetUserId }
+              : undefined,
+          });
         }
       } else {
         idempotencyKeyRef.current = generateIdempotencyKey();
@@ -328,11 +330,21 @@ export const OrderDetailPage: React.FC = () => {
   const paymentStatusMeta = order ? getPaymentStatusMeta(order.payment_status) : null;
   const StatusIcon = order ? getOrderStatusIcon(order.order_status) : AlertCircle;
   const orderTicketCodes = order?.ticket_codes ?? [];
-  const ticketsHref =
+  const ticketsLinkState =
     orderTicketCodes.length > 0
-      ? `/tickets?tickets=${encodeURIComponent(orderTicketCodes.join(','))}`
-      : '/tickets';
-  const showtimeDate = showtime ? formatVietnamTicketDate(showtime.start_at) : null;
+      ? { ticketCodes: orderTicketCodes, ownerUserId: userId }
+      : undefined;
+  const movieTitle = showtime?.movie_title || order?.movie_title || null;
+  const cinemaName = showtime?.cinema_name || order?.cinema_name || null;
+  const hallName = showtime?.hall_name || order?.hall_name || null;
+  const showtimeStartAt = showtime?.start_at || order?.showtime_start_at || null;
+  const showtimeDate = showtimeStartAt ? formatVietnamTicketDate(showtimeStartAt) : null;
+  const venueText = [cinemaName, hallName ? formatHallName(hallName) : null]
+    .filter(Boolean)
+    .join(' — ');
+  const hasShowtimeSummary = Boolean(
+    movieTitle || showtimeDate || venueText || showtime?.language
+  );
 
   return (
     <div className="relative min-h-screen bg-transparent text-cinema-text flex flex-col overflow-x-clip">
@@ -479,29 +491,35 @@ export const OrderDetailPage: React.FC = () => {
                     <span>Suất chiếu & ghế ngồi</span>
                   </h2>
 
-                  {showtime ? (
+                  {hasShowtimeSummary ? (
                     <div className="mb-4 pb-4 border-b border-white/10 space-y-2">
-                      <p className="text-lg font-extrabold text-white leading-snug">
-                        {showtime.movie_title}
-                      </p>
-                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-cinema-muted">
-                        {showtimeDate && (
-                          <span className="inline-flex items-center gap-1.5 text-slate-200">
-                            <Calendar className="w-3.5 h-3.5 text-cinema-muted" />
-                            <strong className="font-semibold">{showtimeDate.time}</strong> ·{' '}
-                            {showtimeDate.date}
-                          </span>
-                        )}
-                        <span className="inline-flex items-center gap-1.5">
-                          <MapPin className="w-3.5 h-3.5 text-cinema-muted" />
-                          {showtime.cinema_name} — {formatHallName(showtime.hall_name)}
-                        </span>
-                        {showtime.language && (
-                          <span className="px-2 py-0.5 rounded bg-white/5 border border-white/10 text-[11px] text-slate-300">
-                            {showtime.language}
-                          </span>
-                        )}
-                      </div>
+                      {movieTitle && (
+                        <p className="text-lg font-extrabold text-white leading-snug">
+                          {movieTitle}
+                        </p>
+                      )}
+                      {(showtimeDate || venueText || showtime?.language) && (
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-cinema-muted">
+                          {showtimeDate && (
+                            <span className="inline-flex items-center gap-1.5 text-slate-200">
+                              <Calendar className="w-3.5 h-3.5 text-cinema-muted" />
+                              <strong className="font-semibold">{showtimeDate.time}</strong> ·{' '}
+                              {showtimeDate.date}
+                            </span>
+                          )}
+                          {venueText && (
+                            <span className="inline-flex items-center gap-1.5">
+                              <MapPin className="w-3.5 h-3.5 text-cinema-muted" />
+                              {venueText}
+                            </span>
+                          )}
+                          {showtime?.language && (
+                            <span className="px-2 py-0.5 rounded bg-white/5 border border-white/10 text-[11px] text-slate-300">
+                              {showtime.language}
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </div>
                   ) : null}
 
@@ -539,9 +557,6 @@ export const OrderDetailPage: React.FC = () => {
                             >
                               {seatTypeLabel(seat.seat_type)}
                             </span>
-                            <span className="text-cinema-muted tabular-nums">
-                              {formatCurrencyVND(seat.price)}
-                            </span>
                           </div>
                         ))}
                         {unresolvedSeatCount > 0 && (
@@ -549,6 +564,17 @@ export const OrderDetailPage: React.FC = () => {
                             +{unresolvedSeatCount} ghế khác
                           </div>
                         )}
+                      </div>
+                    ) : order.seat_labels && order.seat_labels.length > 0 ? (
+                      <div className="flex flex-wrap gap-2">
+                        {order.seat_labels.map((label) => (
+                          <div
+                            key={label}
+                            className="inline-flex items-center px-3 py-1.5 rounded-xl bg-white/[0.05] border border-white/15 text-xs"
+                          >
+                            <span className="font-black text-white text-sm">{label}</span>
+                          </div>
+                        ))}
                       </div>
                     ) : (
                       <p className="text-xs text-cinema-muted">
@@ -573,6 +599,8 @@ export const OrderDetailPage: React.FC = () => {
                     <ul className="divide-y divide-white/10">
                       {order.items.map((item, idx) => {
                         const food = foodMap.get(item.ref_id);
+                        const itemLabel =
+                          food?.name?.trim() || item.item_name?.trim() || `Món bắp nước #${idx + 1}`;
                         return (
                           <li
                             key={item.id}
@@ -580,7 +608,7 @@ export const OrderDetailPage: React.FC = () => {
                           >
                             <div className="min-w-0">
                               <p className="text-sm font-bold text-white truncate">
-                                {food?.name || `Món bắp nước #${idx + 1}`}
+                                {itemLabel}
                               </p>
                               <p className="text-xs text-cinema-muted tabular-nums">
                                 {item.quantity} × {formatCurrencyVND(item.unit_price)}
@@ -665,7 +693,8 @@ export const OrderDetailPage: React.FC = () => {
                       <span>Đơn hàng đã thanh toán thành công và vé điện tử đã được phát hành.</span>
                     </div>
                     <Link
-                      to={ticketsHref}
+                      to="/tickets"
+                      state={ticketsLinkState}
                       className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-brand hover:bg-brand-600 text-white text-sm font-bold shadow-lg shadow-brand/25 transition-colors"
                     >
                       <Ticket className="w-4 h-4" />

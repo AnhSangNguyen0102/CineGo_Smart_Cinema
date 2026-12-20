@@ -314,15 +314,27 @@ export const OrdersPage: React.FC = () => {
                     order.order_status === 'cancelled' || order.order_status === 'expired';
                   const breakdown = computeOrderBreakdown(order);
                   const showtime = showtimeMap.get(order.showtime_id);
-                  const showtimeDate = showtime ? formatVietnamTicketDate(showtime.start_at) : null;
+                  const movieTitle = showtime?.movie_title || order.movie_title || null;
+                  const cinemaName = showtime?.cinema_name || order.cinema_name || null;
+                  const hallName = showtime?.hall_name || order.hall_name || null;
+                  const showtimeStartAt = showtime?.start_at || order.showtime_start_at || null;
+                  const showtimeDate = showtimeStartAt
+                    ? formatVietnamTicketDate(showtimeStartAt)
+                    : null;
+                  const venueText = [cinemaName, hallName ? formatHallName(hallName) : null]
+                    .filter(Boolean)
+                    .join(' — ');
+                  const hasShowtimeSummary = Boolean(movieTitle || showtimeDate || venueText);
 
-                  // Concise food summary that never silently omits inactive/out-of-stock items
+                  // Concise food summary that prefers catalog name, then order item_name,
+                  // preserving an unmatched count only when neither name is available.
                   const matchedFoodNames: string[] = [];
                   let unmatchedFoodCount = 0;
                   for (const item of order.items) {
-                    const matched = foodMap.get(item.ref_id);
-                    if (matched) {
-                      matchedFoodNames.push(`${item.quantity}× ${matched.name}`);
+                    const matchedName =
+                      foodMap.get(item.ref_id)?.name?.trim() || item.item_name?.trim();
+                    if (matchedName) {
+                      matchedFoodNames.push(`${item.quantity}× ${matchedName}`);
                     } else {
                       unmatchedFoodCount += item.quantity;
                     }
@@ -382,25 +394,34 @@ export const OrdersPage: React.FC = () => {
                       {/* Middle content: showtime info (when available) + seats/food chips */}
                       <div className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                         <div className="min-w-0 space-y-2">
-                          {showtime ? (
+                          {hasShowtimeSummary ? (
                             <div>
                               <h2 className="text-base sm:text-lg font-extrabold text-white leading-snug flex items-center gap-2">
                                 <Film className="w-4 h-4 text-brand shrink-0" />
-                                <span className="truncate">{showtime.movie_title}</span>
-                              </h2>
-                              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-cinema-muted">
-                                {showtimeDate && (
-                                  <span className="inline-flex items-center gap-1 text-slate-200">
-                                    <Calendar className="w-3.5 h-3.5 text-cinema-muted" />
-                                    <strong className="font-semibold">{showtimeDate.time}</strong> ·{' '}
-                                    {showtimeDate.date}
-                                  </span>
-                                )}
-                                <span className="inline-flex items-center gap-1">
-                                  <MapPin className="w-3.5 h-3.5 text-cinema-muted" />
-                                  {showtime.cinema_name} — {formatHallName(showtime.hall_name)}
+                                <span className="truncate">
+                                  {movieTitle ||
+                                    (breakdown.seatCount > 0
+                                      ? `Đơn đặt vé xem phim (${breakdown.seatCount} ghế)`
+                                      : 'Đơn đặt vé xem phim')}
                                 </span>
-                              </div>
+                              </h2>
+                              {(showtimeDate || venueText) && (
+                                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-cinema-muted">
+                                  {showtimeDate && (
+                                    <span className="inline-flex items-center gap-1 text-slate-200">
+                                      <Calendar className="w-3.5 h-3.5 text-cinema-muted" />
+                                      <strong className="font-semibold">{showtimeDate.time}</strong> ·{' '}
+                                      {showtimeDate.date}
+                                    </span>
+                                  )}
+                                  {venueText && (
+                                    <span className="inline-flex items-center gap-1">
+                                      <MapPin className="w-3.5 h-3.5 text-cinema-muted" />
+                                      {venueText}
+                                    </span>
+                                  )}
+                                </div>
+                              )}
                             </div>
                           ) : (
                             <h2 className="text-sm font-bold text-slate-200">

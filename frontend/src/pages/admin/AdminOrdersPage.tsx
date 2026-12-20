@@ -2,8 +2,7 @@ import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Search, ReceiptText, Eye, XCircle, Loader2, X, AlertCircle } from 'lucide-react';
 import AdminLayout from '../../components/admin/AdminLayout';
-import { listAdminOrders, cancelAdminOrder } from '../../api/admin';
-import { OrderResponse } from '../../api/orders';
+import { AdminOrderResponse, listAdminOrders, cancelAdminOrder } from '../../api/admin';
 import { formatCurrencyVND, formatVietnamDateTime } from '../../utils/formatters';
 
 export const AdminOrdersPage: React.FC = () => {
@@ -11,11 +10,11 @@ export const AdminOrdersPage: React.FC = () => {
   const [q, setQ] = useState('');
   const [orderStatus, setOrderStatus] = useState('');
   const [paymentStatus, setPaymentStatus] = useState('');
-  const [detailOrder, setDetailOrder] = useState<OrderResponse | null>(null);
-  const [confirmCancel, setConfirmCancel] = useState<OrderResponse | null>(null);
+  const [detailOrder, setDetailOrder] = useState<AdminOrderResponse | null>(null);
+  const [confirmCancel, setConfirmCancel] = useState<AdminOrderResponse | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const { data: orders = [], isLoading } = useQuery<OrderResponse[]>({
+  const { data: orders = [], isLoading } = useQuery<AdminOrderResponse[]>({
     queryKey: ['admin-orders', q, orderStatus, paymentStatus],
     queryFn: () =>
       listAdminOrders({

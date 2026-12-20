@@ -71,6 +71,7 @@ describe('CheckoutPage', () => {
           <Routes>
             <Route path="/" element={<div>Home Page</div>} />
             <Route path="/tickets" element={<div>My Tickets Page</div>} />
+            <Route path="/orders/:orderId" element={<div>Order Detail Page</div>} />
             <Route path="/showtimes/:showtimeId/seats" element={<div>Seat Map Page</div>} />
             <Route path="/checkout" element={<CheckoutPage />} />
           </Routes>
@@ -317,6 +318,64 @@ describe('CheckoutPage', () => {
 
     expect(useBookingStore.getState().orderId).toBeNull();
     expect(useBookingStore.getState().holdIds).toEqual(['hold-new-1', 'hold-new-2']);
+  });
+
+  it('redirects to the stored pending order detail page on mount instead of creating another order', async () => {
+    (ordersApi.listFood as any).mockResolvedValue([]);
+    seedBooking();
+    useBookingStore.getState().setOrderId('order-existing-1');
+
+    const OrderIdSpy: React.FC = () => {
+      const loc = useLocation();
+      return <div data-testid="order-detail-route">{loc.pathname}</div>;
+    };
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/checkout']}>
+          <Routes>
+            <Route path="/" element={<div>Home Page</div>} />
+            <Route path="/orders/:orderId" element={<OrderIdSpy />} />
+            <Route path="/checkout" element={<CheckoutPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('order-detail-route').textContent).toBe('/orders/order-existing-1');
+    });
+    expect(ordersApi.createOrder).not.toHaveBeenCalled();
+  });
+
+  it('records orderId when createOrder resolves after unmount and redirects on remount without duplicating orders', async () => {
+    let resolveOrder!: (order: typeof pendingOrder) => void;
+    (ordersApi.listFood as any).mockResolvedValue([]);
+    (ordersApi.createOrder as any).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveOrder = resolve;
+        })
+    );
+
+    seedBooking();
+    const { unmount } = renderPage();
+
+    fireEvent.click(confirmButton());
+    await waitFor(() => expect(ordersApi.createOrder).toHaveBeenCalledTimes(1));
+
+    // User navigates away before POST /orders resolves
+    unmount();
+
+    resolveOrder(pendingOrder);
+    await waitFor(() => {
+      expect(useBookingStore.getState().orderId).toBe('order-123');
+    });
+
+    // Returning to /checkout redirects straight to /orders/order-123 instead of creating a duplicate order
+    renderPage();
+    expect(await screen.findByText('Order Detail Page')).toBeDefined();
+    expect(ordersApi.createOrder).toHaveBeenCalledTimes(1);
   });
 });
 

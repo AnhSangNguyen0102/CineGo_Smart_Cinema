@@ -24,7 +24,15 @@ vi.mock('../api/auth', () => ({
   me: vi.fn(),
 }));
 
-function renderWithClient(ui: React.ReactElement, initialEntry = '/tickets', queryClient?: QueryClient) {
+type RouterInitialEntry = NonNullable<
+  React.ComponentProps<typeof MemoryRouter>['initialEntries']
+>[number];
+
+function renderWithClient(
+  ui: React.ReactElement,
+  initialEntry: RouterInitialEntry = '/tickets',
+  queryClient?: QueryClient
+) {
   const client =
     queryClient ??
     new QueryClient({
@@ -437,7 +445,10 @@ describe('TicketsPage', () => {
       throw new Error('Not found');
     });
 
-    renderWithClient(<TicketsPage />, '/tickets?tickets=TK_OLD_1,TK_OLD_2');
+    renderWithClient(<TicketsPage />, {
+      pathname: '/tickets',
+      state: { ticketCodes: ['TK_OLD_1', 'TK_OLD_2'] },
+    });
 
     // Modal auto-opens for the first handed-off ticket
     expect(await screen.findByRole('dialog')).toBeDefined();
@@ -448,6 +459,187 @@ describe('TicketsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Vé tiếp theo' }));
     expect(await screen.findByText('Ghế C5 (2/2)')).toBeDefined();
     expect(await screen.findByText('TK_OLD_2')).toBeDefined();
+  });
+
+  it('retains and displays failed handed-off ticket codes alongside resolved tickets with per-ticket retry', async () => {
+    const olderTicket1: ticketsApi.TicketItem = {
+      ticket_code: 'TK_OLD_OK',
+      status: 'issued',
+      movie_title: 'Advance Premiere',
+      cinema_name: 'CineGo Landmark 81',
+      hall_name: 'Hall 3',
+      start_at: '2026-12-10T12:00:00Z',
+      seat_label: 'C4',
+      qr_token: 'qr-old-ok',
+      checked_in_at: null,
+    };
+    const olderTicket2: ticketsApi.TicketItem = {
+      ...olderTicket1,
+      ticket_code: 'TK_OLD_FAIL',
+      seat_label: 'C5',
+      qr_token: 'qr-old-fail',
+    };
+
+    vi.mocked(ticketsApi.getMyTickets).mockResolvedValueOnce([mockTickets[0]]);
+    vi.mocked(ticketsApi.getTicketDetail)
+      .mockImplementationOnce(async () => olderTicket1)
+      .mockRejectedValueOnce(new Error('Temporary error'))
+      .mockImplementation(async (code) =>
+        code === 'TK_OLD_FAIL' ? olderTicket2 : olderTicket1
+      );
+
+    renderWithClient(<TicketsPage />, {
+      pathname: '/tickets',
+      state: { ticketCodes: ['TK_OLD_OK', 'TK_OLD_FAIL'] },
+    });
+
+    // Close the auto-opened modal so we can inspect the main page recovery UI
+    const closeBtn = await screen.findByRole('button', { name: /đóng modal qr/i });
+    fireEvent.click(closeBtn);
+
+    // Resolved handed-off ticket is displayed alongside the failed ticket's code and retry button
+    expect(await screen.findByText('Advance Premiere')).toBeDefined();
+    expect(await screen.findByText('TK_OLD_FAIL')).toBeDefined();
+    const retryFailedBtn = screen.getByRole('button', { name: /Thử lại vé TK_OLD_FAIL/ });
+
+    // Retry loads the failed ticket and clears its inline failure entry
+    fireEvent.click(retryFailedBtn);
+
+    await waitFor(() => {
+      expect(ticketsApi.getTicketDetail).toHaveBeenCalledWith('TK_OLD_FAIL');
+      expect(screen.queryByRole('button', { name: /Thử lại vé TK_OLD_FAIL/ })).toBeNull();
+    });
+    expect(await screen.findByText('C5')).toBeDefined();
+  });
+
+  it('keeps initial list failure visible with refetch retry even when handed-off tickets resolve', async () => {
+    const olderTicket: ticketsApi.TicketItem = {
+      ticket_code: 'TK_OLD_1',
+      status: 'issued',
+      movie_title: 'Handed Off Movie',
+      cinema_name: 'CineGo Landmark 81',
+      hall_name: 'Hall 3',
+      start_at: '2026-12-10T12:00:00Z',
+      seat_label: 'C4',
+      qr_token: 'qr-old-1',
+      checked_in_at: null,
+    };
+
+    vi.mocked(ticketsApi.getMyTickets)
+      .mockRejectedValueOnce(new Error('Initial list down'))
+      .mockResolvedValueOnce([mockTickets[0]]);
+    vi.mocked(ticketsApi.getTicketDetail).mockResolvedValue(olderTicket);
+
+    renderWithClient(<TicketsPage />, {
+      pathname: '/tickets',
+      state: { ticketCodes: ['TK_OLD_1'] },
+    });
+
+    // Close the auto-opened modal
+    fireEvent.click(await screen.findByRole('button', { name: /đóng modal qr/i }));
+
+    // Handed-off ticket stays visible AND initial list failure remains visible with retry
+    expect(await screen.findByText('Handed Off Movie')).toBeDefined();
+    expect(screen.getByText('Không thể tải đầy đủ danh sách vé')).toBeDefined();
+
+    fireEvent.click(screen.getByRole('button', { name: /Thử tải lại danh sách/ }));
+
+    await waitFor(() => {
+      expect(ticketsApi.getMyTickets).toHaveBeenCalledTimes(2);
+    });
+    expect(await screen.findByText('Dune: Part Two')).toBeDefined();
+    expect(screen.queryByText('Không thể tải đầy đủ danh sách vé')).toBeNull();
+  });
+
+  it('clears router-state ticket handoff when switching accounts so account B never requests account A tickets', async () => {
+    const userA = {
+      id: 'user-a',
+      full_name: 'Customer A',
+      email: 'a@example.com',
+      phone: null,
+      role: 'customer' as const,
+      status: 'active',
+      created_at: '2026-11-01T00:00:00Z',
+    };
+    const userB = {
+      id: 'user-b',
+      full_name: 'Customer B',
+      email: 'b@example.com',
+      phone: null,
+      role: 'customer' as const,
+      status: 'active',
+      created_at: '2026-11-02T00:00:00Z',
+    };
+    const olderTicket: ticketsApi.TicketItem = {
+      ticket_code: 'TK_USER_A_ONLY',
+      status: 'issued',
+      movie_title: 'User A Private Premiere',
+      cinema_name: 'CineGo Landmark 81',
+      hall_name: 'Hall 3',
+      start_at: '2026-12-10T12:00:00Z',
+      seat_label: 'C4',
+      qr_token: 'qr-user-a',
+      checked_in_at: null,
+    };
+
+    const sharedClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: 60_000, gcTime: 60_000 } },
+    });
+    useAuthStore.getState().login({
+      access_token: 'token-a',
+      token_type: 'bearer',
+      expires_in: 1800,
+      user: userA,
+    });
+    vi.mocked(authApi.me).mockResolvedValue(userA);
+    vi.mocked(ticketsApi.getMyTickets)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([]);
+    vi.mocked(ticketsApi.getTicketDetail).mockResolvedValueOnce(olderTicket);
+
+    const { rerender } = renderWithClient(
+      <AuthInitializer>
+        <TicketsPage />
+      </AuthInitializer>,
+      {
+        pathname: '/tickets',
+        state: { ticketCodes: ['TK_USER_A_ONLY'], ownerUserId: userA.id },
+      },
+      sharedClient
+    );
+
+    expect(await screen.findByText('TK_USER_A_ONLY')).toBeDefined();
+    expect(ticketsApi.getTicketDetail).toHaveBeenCalledTimes(1);
+
+    // Switch account to user B
+    useAuthStore.getState().login({
+      access_token: 'token-b',
+      token_type: 'bearer',
+      expires_in: 1800,
+      user: userB,
+    });
+
+    rerender(
+      <QueryClientProvider client={sharedClient}>
+        <MemoryRouter
+          initialEntries={[
+            {
+              pathname: '/tickets',
+              state: { ticketCodes: ['TK_USER_A_ONLY'], ownerUserId: userA.id },
+            },
+          ]}
+        >
+          <AuthInitializer>
+            <TicketsPage />
+          </AuthInitializer>
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    expect(await screen.findByText('Chưa có vé nào')).toBeDefined();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByText('User A Private Premiere')).toBeNull();
+    expect(ticketsApi.getTicketDetail).toHaveBeenCalledTimes(1);
   });
 
   it('supports loading more tickets when page 1 reaches the 50-ticket limit', async () => {

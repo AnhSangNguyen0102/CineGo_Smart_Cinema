@@ -359,6 +359,64 @@ describe('OrdersPage', () => {
     expect(screen.getByText('1× Combo Bắp Nước Lớn + 2 món khác')).toBeDefined();
   });
 
+  it('prefers item.item_name when catalog food lookup misses, preserving count fallback only when neither name exists', async () => {
+    const orderWithItemNames: ordersApi.OrderResponse = {
+      ...mockOrders[0],
+      id: 'ord-item-name',
+      order_code: 'CGITEMNAME000001',
+      items: [
+        {
+          id: 'oi-archived-named',
+          item_type: 'food',
+          ref_id: 'food-archived-1',
+          item_name: 'Bắp Caramel Ngừng Bán',
+          quantity: 2,
+          unit_price: 55000,
+          amount: 110000,
+        },
+        {
+          id: 'oi-unnamed',
+          item_type: 'food',
+          ref_id: 'food-unknown',
+          item_name: null,
+          quantity: 1,
+          unit_price: 30000,
+          amount: 30000,
+        },
+      ],
+    };
+    vi.mocked(ordersApi.listOrders).mockResolvedValueOnce([orderWithItemNames]);
+    vi.mocked(ordersApi.listFood).mockResolvedValueOnce([]);
+
+    renderWithClient(<OrdersPage />);
+
+    expect(await screen.findByText('CGITEMNAME000001')).toBeDefined();
+    expect(screen.getByText('2× Bắp Caramel Ngừng Bán + 1 món khác')).toBeDefined();
+  });
+
+  it('falls back to order movie_title, cinema_name, hall_name, and showtime_start_at when catalog has no matching showtime', async () => {
+    const pastOrderWithMeta: ordersApi.OrderResponse = {
+      ...mockOrders[2],
+      id: 'ord-past-meta',
+      order_code: 'CGPASTMETA000001',
+      showtime_id: 'st-past-unlisted',
+      movie_title: 'Oppenheimer',
+      cinema_name: 'CineGo Quận 1',
+      hall_name: 'Hall 4',
+      showtime_start_at: '2026-10-15T12:30:00Z', // 19:30 VN, Thứ 5, 15/10/2026
+    };
+    vi.mocked(ordersApi.listOrders).mockResolvedValueOnce([pastOrderWithMeta]);
+    vi.mocked(catalogApi.getShowtimes).mockResolvedValueOnce([]);
+
+    renderWithClient(<OrdersPage />);
+
+    expect(await screen.findByText('CGPASTMETA000001')).toBeDefined();
+    expect(screen.getByText('Oppenheimer')).toBeDefined();
+    expect(screen.getByText(/CineGo Quận 1 — Phòng 4/)).toBeDefined();
+    expect(screen.getByText('19:30')).toBeDefined();
+    expect(screen.getByText(/15\/10\/2026/)).toBeDefined();
+  });
+
   it('isolates cached order history when switching accounts in the same browser', async () => {
     const sharedClient = new QueryClient({
       defaultOptions: {

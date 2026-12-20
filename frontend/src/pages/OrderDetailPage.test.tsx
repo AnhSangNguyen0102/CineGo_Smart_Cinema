@@ -2,7 +2,7 @@
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import OrderDetailPage from './OrderDetailPage';
 import AuthInitializer from '../components/auth/AuthInitializer';
@@ -56,6 +56,18 @@ const userB = {
   created_at: '2026-11-02T00:00:00Z',
 };
 
+const TicketsDestinationSpy: React.FC = () => {
+  const loc = useLocation();
+  const state = loc.state as { ticketCodes?: string[]; newTicketCodes?: string[] } | null;
+  return (
+    <div>
+      <div>Tickets Destination</div>
+      <div data-testid="tickets-dest-url">{loc.pathname + loc.search}</div>
+      <div data-testid="tickets-dest-state">{JSON.stringify(state)}</div>
+    </div>
+  );
+};
+
 function renderOrderDetail(orderId = 'ord-1', queryClient?: QueryClient, withAuthInit = false) {
   const client =
     queryClient ??
@@ -68,7 +80,7 @@ function renderOrderDetail(orderId = 'ord-1', queryClient?: QueryClient, withAut
     <MemoryRouter initialEntries={[`/orders/${orderId}`]}>
       <Routes>
         <Route path="/orders/:orderId" element={<OrderDetailPage />} />
-        <Route path="/tickets" element={<div>Tickets Destination</div>} />
+        <Route path="/tickets" element={<TicketsDestinationSpy />} />
         <Route path="/orders" element={<div>Orders List Destination</div>} />
       </Routes>
     </MemoryRouter>
@@ -232,6 +244,11 @@ describe('OrderDetailPage', () => {
     });
 
     expect(await screen.findByText('Tickets Destination')).toBeDefined();
+    expect(screen.getByTestId('tickets-dest-url').textContent).toBe('/tickets');
+    expect(JSON.parse(screen.getByTestId('tickets-dest-state').textContent || 'null')).toEqual({
+      newTicketCodes: ['TK_A', 'TK_B'],
+      ownerUserId: 'user-a',
+    });
   });
 
   it('preserves idempotency key on network error and shows friendly message on 409 expired seat hold', async () => {
@@ -354,6 +371,11 @@ describe('OrderDetailPage', () => {
       qr_tokens: ['qr-once'],
     });
     expect(await screen.findByText('Tickets Destination')).toBeDefined();
+    expect(screen.getByTestId('tickets-dest-url').textContent).toBe('/tickets');
+    expect(JSON.parse(screen.getByTestId('tickets-dest-state').textContent || 'null')).toEqual({
+      newTicketCodes: ['TK_ONCE'],
+      ownerUserId: 'user-a',
+    });
   });
 
   it('renders refunded state and shows unresolved seat count when seat map is incomplete', async () => {
@@ -500,7 +522,7 @@ describe('OrderDetailPage', () => {
     });
   });
 
-  it('passes issued ticket_codes to /tickets on paid order QR CTA', async () => {
+  it('hands off issued ticket_codes to /tickets via router state without placing codes in the URL', async () => {
     vi.mocked(ordersApi.getOrder).mockResolvedValueOnce({
       ...confirmedOrder,
       ticket_codes: ['TK_OLD_1', 'TK_OLD_2'],
@@ -510,6 +532,83 @@ describe('OrderDetailPage', () => {
     await screen.findByText('CGCONFIRMED12345');
 
     const ticketsLink = screen.getByRole('link', { name: /Xem vé QR của tôi/ });
-    expect(ticketsLink.getAttribute('href')).toBe('/tickets?tickets=TK_OLD_1%2CTK_OLD_2');
+    expect(ticketsLink.getAttribute('href')).toBe('/tickets');
+
+    fireEvent.click(ticketsLink);
+    expect(await screen.findByText('Tickets Destination')).toBeDefined();
+    expect(screen.getByTestId('tickets-dest-url').textContent).toBe('/tickets');
+    expect(JSON.parse(screen.getByTestId('tickets-dest-state').textContent || 'null')).toEqual({
+      ticketCodes: ['TK_OLD_1', 'TK_OLD_2'],
+      ownerUserId: 'user-a',
+    });
+  });
+
+  it('prefers item.item_name when food lookup misses and falls back to generic label only when neither exists', async () => {
+    vi.mocked(ordersApi.getOrder).mockResolvedValueOnce({
+      ...confirmedOrder,
+      items: [
+        {
+          id: 'item-archived',
+          item_type: 'food',
+          ref_id: 'food-archived',
+          item_name: 'Combo Bắp Phô Mai Cũ',
+          quantity: 1,
+          unit_price: 70000,
+          amount: 70000,
+        },
+        {
+          id: 'item-unnamed',
+          item_type: 'food',
+          ref_id: 'food-missing',
+          item_name: null,
+          quantity: 1,
+          unit_price: 30000,
+          amount: 30000,
+        },
+      ],
+    });
+    vi.mocked(ordersApi.listFood).mockResolvedValueOnce([]);
+
+    renderOrderDetail('ord-1');
+    expect(await screen.findByText('Combo Bắp Phô Mai Cũ')).toBeDefined();
+    expect(screen.getByText('Món bắp nước #2')).toBeDefined();
+  });
+
+  it('omits live seat-map price from seat chips while retaining the stored aggregate seat total', async () => {
+    // Order subtotal is 260,000 - 70,000 food = 190,000 stored aggregate seats total,
+    // whereas live seat map has been repriced to 145,000 per seat (290,000 total).
+    vi.mocked(ordersApi.getOrder).mockResolvedValueOnce(confirmedOrder);
+    vi.mocked(bookingApi.getSeatMap).mockResolvedValueOnce({
+      showtime_id: 'st-1',
+      hold_expires_in_minutes: 5,
+      seats: [
+        { id: 'seat-1', row_label: 'D', seat_number: 5, seat_type: 'vip', price: 145000, status: 'sold' },
+        { id: 'seat-2', row_label: 'D', seat_number: 6, seat_type: 'vip', price: 145000, status: 'sold' },
+      ],
+    });
+
+    renderOrderDetail('ord-1');
+    expect(await screen.findByText('D5')).toBeDefined();
+    expect(screen.getByText('D6')).toBeDefined();
+    expect(screen.getAllByText(/190\.000/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/145\.000/)).toBeNull();
+  });
+
+  it('falls back to order movie_title, cinema_name, hall_name, and showtime_start_at when catalog has no matching showtime', async () => {
+    vi.mocked(ordersApi.getOrder).mockResolvedValueOnce({
+      ...confirmedOrder,
+      showtime_id: 'st-past-1',
+      movie_title: 'Past Screening Movie',
+      cinema_name: 'CineGo Thảo Điền',
+      hall_name: 'Hall 5',
+      showtime_start_at: '2026-10-10T11:15:00Z', // 18:15 VN
+    });
+    vi.mocked(catalogApi.getShowtimes).mockResolvedValueOnce([]);
+
+    renderOrderDetail('ord-1');
+    expect(await screen.findByText('Past Screening Movie')).toBeDefined();
+    expect(screen.getByText(/CineGo Thảo Điền — Phòng 5/)).toBeDefined();
+    expect(screen.getByText('18:15')).toBeDefined();
+    expect(screen.getByText(/10\/10\/2026/)).toBeDefined();
   });
 });

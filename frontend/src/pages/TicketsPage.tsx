@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useInfiniteQuery, useQueries } from '@tanstack/react-query';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Ticket,
   Receipt,
@@ -36,6 +36,12 @@ import { cn } from '../utils/cn';
 import { tmdbImage } from '../utils/tmdbImage';
 
 type TicketTab = 'upcoming' | 'history' | 'all';
+
+export interface TicketsLocationState {
+  ticketCodes?: string[];
+  newTicketCodes?: string[];
+  ownerUserId?: string | null;
+}
 
 /**
  * Badge for a ticket. Upcoming issued tickets are green; anything in the past is grey so an old
@@ -73,8 +79,10 @@ const TAB_LABELS: Record<TicketTab, string> = {
 
 export const TicketsPage: React.FC = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const userId = useAuthStore((s) => s.user?.id ?? null);
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams] = useSearchParams();
+  const locationState = (location.state as TicketsLocationState | null) ?? null;
   const [paramsOwnerUserId, setParamsOwnerUserId] = useState<string | null>(userId);
   const [selectedTicket, setSelectedTicket] = useState<{
     code: string;
@@ -83,76 +91,110 @@ export const TicketsPage: React.FC = () => {
   const [isBannerDismissed, setIsBannerDismissed] = useState(false);
   const [tab, setTab] = useState<TicketTab | null>(null);
   const autoOpenedKeyRef = useRef<string | null>(null);
+  const clearedStateKeyRef = useRef<string | null>(null);
 
   const selectedTicketCode =
     selectedTicket && selectedTicket.userId === userId ? selectedTicket.code : null;
   const selectTicket = (code: string | null) =>
     setSelectedTicket(code ? { code, userId } : null);
 
-  // Close open ticket detail modal and clear URL ticket params whenever the account changes.
+  // Close open ticket detail modal and clear ticket handoff state/params whenever the account changes.
   useEffect(() => {
     if (paramsOwnerUserId === userId) return;
+    clearedStateKeyRef.current = location.key;
     setParamsOwnerUserId(userId);
     setSelectedTicket(null);
     setTab(null);
     setIsBannerDismissed(false);
     autoOpenedKeyRef.current = null;
-    if (searchParams.has('tickets') || searchParams.has('ticket') || searchParams.has('new')) {
+    const hasUrlParams =
+      searchParams.has('tickets') || searchParams.has('ticket') || searchParams.has('new');
+    const hasStateHandoff = Boolean(
+      locationState?.ticketCodes?.length || locationState?.newTicketCodes?.length
+    );
+    if (hasUrlParams || hasStateHandoff) {
       const next = new URLSearchParams(searchParams);
       next.delete('tickets');
       next.delete('ticket');
       next.delete('new');
-      setSearchParams(next, { replace: true });
+      const nextSearch = next.toString();
+      navigate(
+        { pathname: location.pathname, search: nextSearch ? `?${nextSearch}` : '' },
+        { replace: true, state: null }
+      );
     }
-  }, [userId, paramsOwnerUserId, searchParams, setSearchParams]);
+  }, [
+    userId,
+    paramsOwnerUserId,
+    searchParams,
+    location.key,
+    location.pathname,
+    locationState,
+    navigate,
+  ]);
 
   const isSameAccountParams = paramsOwnerUserId === userId;
-  const newParam = isSameAccountParams ? searchParams.get('new') || '' : '';
-  const newTicketCodes = useMemo(() => {
-    if (!newParam) return new Set<string>();
-    return new Set(
-      newParam
-        .split(',')
-        .map((code) => code.trim())
-        .filter(Boolean)
-    );
-  }, [newParam]);
+  const isValidLocationState = Boolean(
+    isSameAccountParams &&
+      locationState &&
+      clearedStateKeyRef.current !== location.key &&
+      (!locationState.ownerUserId || locationState.ownerUserId === userId)
+  );
 
-  const ticketsParam = isSameAccountParams
-    ? searchParams.get('tickets') || searchParams.get('ticket') || ''
-    : '';
+  const newParam = isSameAccountParams ? searchParams.get('new') || '' : '';
+  const stateNewTicketCodes = isValidLocationState ? locationState?.newTicketCodes : undefined;
+  const newTicketCodes = useMemo(() => {
+    const codes = new Set<string>();
+    if (newParam) {
+      for (const raw of newParam.split(',')) {
+        const code = raw.trim();
+        if (code) codes.add(code);
+      }
+    }
+    if (Array.isArray(stateNewTicketCodes)) {
+      for (const raw of stateNewTicketCodes) {
+        const code = typeof raw === 'string' ? raw.trim() : '';
+        if (code) codes.add(code);
+      }
+    }
+    return codes;
+  }, [newParam, stateNewTicketCodes]);
+
+  const stateRequestedCodes = isValidLocationState ? locationState?.ticketCodes : undefined;
   const requestedTicketCodes = useMemo(() => {
-    if (!ticketsParam) return [];
+    if (!Array.isArray(stateRequestedCodes) || stateRequestedCodes.length === 0) return [];
     const seen = new Set<string>();
     const codes: string[] = [];
-    for (const raw of ticketsParam.split(',')) {
-      const code = raw.trim();
+    for (const raw of stateRequestedCodes) {
+      const code = typeof raw === 'string' ? raw.trim() : '';
       if (code && !seen.has(code)) {
         seen.add(code);
         codes.push(code);
       }
     }
     return codes;
-  }, [ticketsParam]);
+  }, [stateRequestedCodes]);
 
+  const requestedTicketCodesKey = requestedTicketCodes.join(',');
   useEffect(() => {
     if (!isSameAccountParams) return;
     if (requestedTicketCodes.length === 0) {
       autoOpenedKeyRef.current = null;
       return;
     }
-    const openKey = `${userId ?? 'anon'}:${ticketsParam}`;
+    const openKey = `${userId ?? 'anon'}:${location.key}:${requestedTicketCodesKey}`;
     if (autoOpenedKeyRef.current !== openKey) {
       autoOpenedKeyRef.current = openKey;
       setSelectedTicket({ code: requestedTicketCodes[0], userId });
     }
-  }, [isSameAccountParams, userId, ticketsParam, requestedTicketCodes]);
+  }, [isSameAccountParams, userId, location.key, requestedTicketCodesKey, requestedTicketCodes]);
 
   const {
     data: ticketPages,
     isLoading,
     isError,
     isFetchNextPageError,
+    isRefetching,
     refetch,
     fetchNextPage,
     hasNextPage,
@@ -200,6 +242,17 @@ export const TicketsPage: React.FC = () => {
       retry: false,
     })),
   });
+
+  const failedRequestedTickets = useMemo(
+    () =>
+      missingRequestedCodes
+        .map((code, idx) => ({ code, query: requestedTicketQueries[idx] }))
+        .filter((entry) => Boolean(entry.query?.isError)),
+    [missingRequestedCodes, requestedTicketQueries]
+  );
+
+  const isLoadingRequestedTickets = requestedTicketQueries.some((q) => q.isPending);
+  const hasInitialListError = isError && !isFetchNextPageError;
 
   const tickets = useMemo(() => {
     const extra = requestedTicketQueries
@@ -325,7 +378,74 @@ export const TicketsPage: React.FC = () => {
           </div>
         )}
 
-        {isLoading ? (
+        {/* Inline initial list failure when handed-off tickets are retained or loading */}
+        {!isLoading &&
+          hasInitialListError &&
+          (tickets.length > 0 || failedRequestedTickets.length > 0 || isLoadingRequestedTickets) && (
+            <div
+              role="alert"
+              className="mb-6 p-4 rounded-2xl bg-red-500/15 border border-red-500/35 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm"
+            >
+              <div className="flex items-start gap-2.5 text-red-200">
+                <AlertCircle className="w-5 h-5 text-red-300 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-bold">Không thể tải đầy đủ danh sách vé</p>
+                  <p className="text-xs text-red-100/75 mt-0.5">
+                    Các vé đã tải bên dưới vẫn được giữ lại. Vui lòng thử tải lại danh sách vé.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={isRefetching}
+                onClick={() => refetch()}
+                className="self-start sm:self-center inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-red-500/20 hover:bg-red-500/30 border border-red-400/40 text-xs font-bold text-white transition-colors disabled:opacity-50 cursor-pointer shrink-0"
+              >
+                {isRefetching && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>Thử tải lại danh sách</span>
+              </button>
+            </div>
+          )}
+
+        {/* Inline recovery for failed handed-off order tickets */}
+        {!isLoading && failedRequestedTickets.length > 0 && (
+          <div
+            role="alert"
+            className="mb-6 p-4 rounded-2xl bg-amber-500/10 border border-amber-500/35 text-sm space-y-3"
+          >
+            <div className="flex items-start gap-2.5 text-amber-200">
+              <AlertCircle className="w-5 h-5 text-amber-300 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-bold">Không thể tải một số vé từ đơn hàng</p>
+                <p className="text-xs text-amber-100/75 mt-0.5">
+                  Các vé khác đã tải vẫn hiển thị bình thường. Bạn có thể thử tải lại từng mã vé bên dưới.
+                </p>
+              </div>
+            </div>
+            <ul className="space-y-2">
+              {failedRequestedTickets.map(({ code, query }) => (
+                <li
+                  key={code}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-black/25 border border-white/10 px-3.5 py-2"
+                >
+                  <span className="font-mono text-xs font-bold text-white">{code}</span>
+                  <button
+                    type="button"
+                    disabled={query.isFetching}
+                    onClick={() => query.refetch()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-semibold text-white transition-colors disabled:opacity-50 cursor-pointer"
+                  >
+                    {query.isFetching && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    <span>Thử lại vé {code}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {isLoading ||
+        (isLoadingRequestedTickets && tickets.length === 0 && failedRequestedTickets.length === 0) ? (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 animate-pulse">
             {Array.from({ length: 4 }).map((_, idx) => (
               <div
@@ -334,14 +454,14 @@ export const TicketsPage: React.FC = () => {
               />
             ))}
           </div>
-        ) : isError && tickets.length === 0 ? (
+        ) : hasInitialListError && tickets.length === 0 && failedRequestedTickets.length === 0 ? (
           <ErrorState
             title="Không thể tải danh sách vé"
             message="Đã có lỗi xảy ra khi kết nối tới máy chủ. Vui lòng thử lại."
             retryText="Thử lại"
             onRetry={() => refetch()}
           />
-        ) : tickets.length === 0 ? (
+        ) : tickets.length === 0 && failedRequestedTickets.length === 0 ? (
           <EmptyState
             type="now_showing"
             title="Chưa có vé nào"
@@ -349,7 +469,7 @@ export const TicketsPage: React.FC = () => {
             actionText="Khám phá phim"
             onAction={() => navigate('/')}
           />
-        ) : (
+        ) : tickets.length === 0 ? null : (
           <>
             {/* Tabs */}
             <div

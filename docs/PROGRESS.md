@@ -5,7 +5,7 @@ _Cập nhật: 20/12/2026 — cập nhật kèm nhánh `feature/customer-orders-
 ## Tóm tắt
 
 - **Backend (FastAPI):** đủ chức năng MVP — 59 endpoint REST (gồm 2 endpoint health) + 1 WebSocket. Test: **29/29 pass**.
-- **Frontend (React):** đủ 22 route cho cả 4 vai trò (khách, khách hàng, nhân viên, admin). Test: **114/114 pass**, `tsc` và `vite build` không lỗi.
+- **Frontend (React):** đủ 22 route cho cả 4 vai trò (khách, khách hàng, nhân viên, admin). Test: **129/129 pass**, `tsc` và `vite build` không lỗi.
 - **Còn lại:** chốt các nhánh làm trùng với `main`, kiểm tra giao diện trên trình duyệt.
 
 ## Backend
@@ -33,7 +33,7 @@ _Cập nhật: 20/12/2026 — cập nhật kèm nhánh `feature/customer-orders-
 | Đăng nhập, đăng ký, quên mật khẩu, đặt lại mật khẩu | ✅ Xong | |
 | Chọn ghế `/showtimes/:id/seats` (WebSocket trực tiếp, gợi ý ghế) | ✅ Xong | |
 | Checkout `/checkout`: đồ ăn, voucher, thanh toán giả lập, huỷ | ✅ Xong | |
-| Vé của tôi `/tickets`: thẻ vé có poster, QR, giờ VN, badge trạng thái | ✅ Xong | Hỗ trợ tải thêm trang (`Load more`) và nhận `?tickets=...` để mở thẳng vé QR từ đơn hàng |
+| Vé của tôi `/tickets`: thẻ vé có poster, QR, giờ VN, badge trạng thái | ✅ Xong | Hỗ trợ tải thêm trang (`Load more`) và nhận danh sách mã vé qua router state để mở thẳng vé QR từ đơn hàng mà không đưa mã vé vào URL |
 | Hồ sơ `/profile`: sửa thông tin, đổi mật khẩu, lịch sử đơn hàng | ✅ Xong | Lịch sử đơn cơ bản nằm trong trang hồ sơ |
 | Soát vé `/staff/check-in` (camera QR hoặc nhập mã) | ✅ Xong | Cho staff và admin |
 | Quản trị `/admin`: dashboard, phim, rạp & phòng & ghế, suất chiếu, đồ ăn & voucher, đơn hàng, người dùng | ✅ Xong | Voucher quản lý trong trang Đồ ăn |
