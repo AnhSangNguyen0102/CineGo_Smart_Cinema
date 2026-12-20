@@ -152,6 +152,7 @@ export const TicketsPage: React.FC = () => {
     data: ticketPages,
     isLoading,
     isError,
+    isFetchNextPageError,
     refetch,
     fetchNextPage,
     hasNextPage,
@@ -333,7 +334,7 @@ export const TicketsPage: React.FC = () => {
               />
             ))}
           </div>
-        ) : isError ? (
+        ) : isError && tickets.length === 0 ? (
           <ErrorState
             title="Không thể tải danh sách vé"
             message="Đã có lỗi xảy ra khi kết nối tới máy chủ. Vui lòng thử lại."
@@ -401,8 +402,13 @@ export const TicketsPage: React.FC = () => {
                 ) : (
                   <p>Chưa có vé nào trong lịch sử.</p>
                 )}
-                {hasNextPage && (
-                  <div className="mt-4">
+                {(hasNextPage || isFetchNextPageError) && (
+                  <div className="mt-4 flex flex-col items-center gap-2">
+                    {isFetchNextPageError && (
+                      <p role="alert" className="text-xs text-red-300">
+                        Không thể tải thêm vé. Vui lòng thử lại.
+                      </p>
+                    )}
                     <button
                       type="button"
                       disabled={isFetchingNextPage}
@@ -410,7 +416,7 @@ export const TicketsPage: React.FC = () => {
                       className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-semibold text-white transition-colors disabled:opacity-50 cursor-pointer"
                     >
                       {isFetchingNextPage && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                      <span>Tải thêm vé</span>
+                      <span>{isFetchNextPageError ? 'Thử tải thêm lại' : 'Tải thêm vé'}</span>
                     </button>
                   </div>
                 )}
@@ -630,8 +636,17 @@ export const TicketsPage: React.FC = () => {
                   );
                 })}
               </div>
-              {hasNextPage && (
-                <div className="mt-8 flex justify-center">
+              {(hasNextPage || isFetchNextPageError) && (
+                <div className="mt-8 flex flex-col items-center gap-3">
+                  {isFetchNextPageError && (
+                    <div
+                      role="alert"
+                      className="px-4 py-2.5 rounded-xl bg-red-500/15 border border-red-500/35 text-xs text-red-200 flex items-center gap-2"
+                    >
+                      <AlertCircle className="w-4 h-4 text-red-300 shrink-0" />
+                      <span>Không thể tải thêm vé. Các vé đã tải vẫn được giữ bên trên.</span>
+                    </div>
+                  )}
                   <button
                     type="button"
                     disabled={isFetchingNextPage}
@@ -639,7 +654,13 @@ export const TicketsPage: React.FC = () => {
                     className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/15 hover:border-white/30 text-xs font-semibold text-slate-200 hover:text-white transition-colors disabled:opacity-50 cursor-pointer"
                   >
                     {isFetchingNextPage && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                    <span>{isFetchingNextPage ? 'Đang tải thêm vé...' : 'Tải thêm vé'}</span>
+                    <span>
+                      {isFetchingNextPage
+                        ? 'Đang tải thêm vé...'
+                        : isFetchNextPageError
+                          ? 'Thử tải thêm lại'
+                          : 'Tải thêm vé'}
+                    </span>
                   </button>
                 </div>
               )}

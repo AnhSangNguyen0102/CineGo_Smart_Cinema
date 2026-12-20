@@ -150,6 +150,14 @@ export const CheckoutPage: React.FC = () => {
   // Set right before this page clears the store and navigates away itself (paid or cancelled),
   // so the redirect below does not send the user home instead.
   const leavingRef = useRef(false);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   // 2. Redirect to home only after rehydration finishes, if there are no holdIds in store and it wasn't due to expiration
   useEffect(() => {
@@ -292,6 +300,24 @@ export const CheckoutPage: React.FC = () => {
     setIsCreatingOrder(true);
     setCreateOrderError(null);
 
+    const initialBooking = useBookingStore.getState();
+    const capturedShowtimeId = initialBooking.showtime?.id ?? null;
+    const capturedExpiresAt = initialBooking.expiresAt;
+    const capturedHoldIds = [...initialBooking.holdIds];
+    const capturedSeatIds = initialBooking.selectedSeats.map((s) => s.id);
+
+    const isSameBooking = () => {
+      const current = useBookingStore.getState();
+      return (
+        current.showtime?.id === capturedShowtimeId &&
+        current.expiresAt === capturedExpiresAt &&
+        current.holdIds.length === capturedHoldIds.length &&
+        current.holdIds.every((id, idx) => id === capturedHoldIds[idx]) &&
+        current.selectedSeats.length === capturedSeatIds.length &&
+        current.selectedSeats.every((s, idx) => s.id === capturedSeatIds[idx])
+      );
+    };
+
     try {
       const order = await createOrder({
         showtime_id: showtime.id,
@@ -299,13 +325,22 @@ export const CheckoutPage: React.FC = () => {
         food_items: chosenFood.map(({ item, qty }) => ({ food_item_id: item.id, quantity: qty })),
         voucher_code: appliedVoucher?.code,
       });
-      setConfirmedOrder(order);
-      setOrderId(order.id);
       void queryClient.invalidateQueries({ queryKey: ['my-orders'] });
+      if (!isSameBooking()) {
+        return null;
+      }
+      setOrderId(order.id);
+      if (!mountedRef.current) {
+        return null;
+      }
+      setConfirmedOrder(order);
       // Fresh idempotency key for this newly created order
       idempotencyKeyRef.current = generateIdempotencyKey();
       return order;
     } catch (err: any) {
+      if (!mountedRef.current || !isSameBooking()) {
+        return null;
+      }
       const status = err?.response?.status;
       const detail = err?.response?.data?.detail;
       const detailStr = typeof detail === 'string' ? detail : '';
@@ -330,7 +365,9 @@ export const CheckoutPage: React.FC = () => {
       }
       return null;
     } finally {
-      setIsCreatingOrder(false);
+      if (mountedRef.current) {
+        setIsCreatingOrder(false);
+      }
     }
   };
 

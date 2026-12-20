@@ -49,8 +49,8 @@ apiClient.interceptors.response.use(
         const currentToken = useAuthStore.getState().access_token;
         if (sentToken && sentToken === currentToken) {
           const storedToken = readStoredAccessToken();
-          if (storedToken && storedToken !== sentToken) {
-            // Another tab already signed in with a newer session; adopt it without overwriting it.
+          if (storedToken !== sentToken) {
+            // Another tab already cleared or replaced the session; sync without writing back.
             void useAuthStore.persist?.rehydrate?.();
           } else {
             useAuthStore.getState().logout();

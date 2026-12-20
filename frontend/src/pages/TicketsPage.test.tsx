@@ -479,4 +479,44 @@ describe('TicketsPage', () => {
     expect(await screen.findByText('Page Two Movie')).toBeDefined();
     expect(screen.queryByRole('button', { name: /Tải thêm vé/ })).toBeNull();
   });
+
+  it('keeps already-loaded tickets and QR actions visible when loading the next page fails, and lets user retry', async () => {
+    const page1: ticketsApi.TicketItem[] = Array.from({ length: 50 }, (_, idx) => ({
+      ...mockTickets[0],
+      ticket_code: `TK_P1_${idx + 1}`,
+      seat_label: `A${idx + 1}`,
+    }));
+    const page2: ticketsApi.TicketItem[] = [
+      {
+        ...mockTickets[0],
+        ticket_code: 'TK_P2_51',
+        movie_title: 'Recovered Page Two Movie',
+        seat_label: 'Z9',
+      },
+    ];
+
+    vi.mocked(ticketsApi.getMyTickets)
+      .mockResolvedValueOnce(page1)
+      .mockRejectedValueOnce(new Error('Network blip'))
+      .mockResolvedValueOnce(page2);
+
+    renderWithClient(<TicketsPage />);
+
+    expect(await screen.findByText('A1')).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: /Tải thêm vé/ }));
+
+    // Inline error appears while page 1 tickets and QR buttons remain accessible
+    expect(await screen.findByRole('alert')).toBeDefined();
+    expect(screen.getByText('A1')).toBeDefined();
+    expect(screen.getAllByRole('button', { name: /Xem QR/i }).length).toBe(50);
+
+    // Retry loading page 2
+    fireEvent.click(screen.getByRole('button', { name: /Thử tải thêm lại/ }));
+
+    await waitFor(() => {
+      expect(ticketsApi.getMyTickets).toHaveBeenCalledWith(2, 50);
+    });
+    expect(await screen.findByText('Recovered Page Two Movie')).toBeDefined();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
 });

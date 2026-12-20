@@ -81,16 +81,23 @@ export const AuthInitializer: React.FC<{ children: React.ReactNode }> = ({ child
     // Call GET /auth/me to re-validate session with backend
     me()
       .then((userData) => {
-        if (!cancelled && useAuthStore.getState().access_token === targetToken) {
-          setUser(userData, targetToken);
+        if (cancelled || useAuthStore.getState().access_token !== targetToken) {
+          return;
         }
+        // Verify shared localStorage still holds the same token before persisting the
+        // refreshed profile; if another tab already signed in or logged out before this
+        // tab processed its storage event, adopt current storage instead of overwriting it.
+        if (readStoredAccessToken() !== targetToken) {
+          void useAuthStore.persist?.rehydrate?.();
+          return;
+        }
+        setUser(userData, targetToken);
       })
       .catch((error) => {
         if (cancelled || useAuthStore.getState().access_token !== targetToken) {
           return;
         }
-        const storedToken = readStoredAccessToken();
-        if (storedToken && storedToken !== targetToken) {
+        if (readStoredAccessToken() !== targetToken) {
           void useAuthStore.persist?.rehydrate?.();
           return;
         }

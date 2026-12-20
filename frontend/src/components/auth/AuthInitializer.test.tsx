@@ -241,6 +241,50 @@ describe('AuthInitializer & session synchronization', () => {
     expect(useAuthStore.getState().isAuthenticated).toBe(true);
   });
 
+  it('does not write stale profile A back to shared localStorage if account B signed in before the storage event arrived', async () => {
+    let resolveMeA!: (u: typeof userA) => void;
+    vi.mocked(authApi.me).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveMeA = resolve;
+        })
+    );
+
+    useAuthStore.getState().login({
+      access_token: 'token-a',
+      token_type: 'bearer',
+      expires_in: 1800,
+      user: userA,
+    });
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AuthInitializer>
+          <div>App</div>
+        </AuthInitializer>
+      </QueryClientProvider>
+    );
+
+    // Account B signs in from another tab, updating localStorage BEFORE this tab handles the storage event
+    const serializedB = serializeSession('token-b', userB);
+    window.localStorage.setItem('cinego_token', serializedB);
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem');
+
+    // Now account A's me() resolves with updated profile A while tab-local state still has token-a
+    await act(async () => {
+      resolveMeA({ ...userA, full_name: 'Updated Customer A' });
+      await Promise.resolve();
+    });
+
+    // Must NEVER write A back to localStorage, and must adopt B from storage instead
+    expect(setItemSpy).not.toHaveBeenCalled();
+    expect(window.localStorage.getItem('cinego_token')).toBe(serializedB);
+    expect(useAuthStore.getState().access_token).toBe('token-b');
+    expect(useAuthStore.getState().user?.id).toBe(userB.id);
+
+    setItemSpy.mockRestore();
+  });
+
   it('ignores stale mount-time me() rejection after the tab adopts session B', async () => {
     let rejectMeA!: (err: Error) => void;
     vi.mocked(authApi.me).mockImplementationOnce(

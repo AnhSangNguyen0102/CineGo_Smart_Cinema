@@ -54,6 +54,20 @@ const safeAuthStorage = baseStorage
     }
   : undefined;
 
+function isSameUserProfile(a: UserPublic | null, b: UserPublic | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.id === b.id &&
+    a.full_name === b.full_name &&
+    a.email === b.email &&
+    a.phone === b.phone &&
+    a.role === b.role &&
+    a.status === b.status &&
+    a.created_at === b.created_at
+  );
+}
+
 export const useAuthStore = create<AuthState>()(
   persist(
     (set, get) => ({
@@ -76,13 +90,26 @@ export const useAuthStore = create<AuthState>()(
       },
 
       setUser: (user: UserPublic | null, expectedToken?: string) => {
-        const currentToken = get().access_token;
-        if (expectedToken !== undefined && currentToken !== expectedToken) {
+        const currentState = get();
+        const currentToken = currentState.access_token;
+        if (expectedToken !== undefined) {
+          // Refuse to persist a profile update if the tab or shared storage has already
+          // moved on to a different session (or logged out).
+          if (currentToken !== expectedToken || readStoredAccessToken() !== expectedToken) {
+            return;
+          }
+        }
+        const nextAuthenticated = Boolean(user && currentToken && !currentState.isTokenExpired());
+        if (
+          expectedToken !== undefined &&
+          currentState.isAuthenticated === nextAuthenticated &&
+          isSameUserProfile(currentState.user, user)
+        ) {
           return;
         }
         set({
           user,
-          isAuthenticated: Boolean(user && currentToken && !get().isTokenExpired()),
+          isAuthenticated: nextAuthenticated,
         });
       },
 

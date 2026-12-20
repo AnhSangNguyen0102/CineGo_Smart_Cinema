@@ -47,7 +47,7 @@ def list_my_tickets(
         select(Ticket)
         .join(Order, Ticket.order_id == Order.id)
         .where(Order.user_id == user.id, Order.payment_status == "paid")
-        .order_by(Ticket.created_at.desc())
+        .order_by(Ticket.created_at.desc(), Ticket.id.desc())
         .offset((page - 1) * page_size)
         .limit(page_size)
     ).all()

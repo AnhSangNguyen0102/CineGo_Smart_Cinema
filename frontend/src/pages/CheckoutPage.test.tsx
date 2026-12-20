@@ -285,4 +285,37 @@ describe('CheckoutPage', () => {
     expect(release).toHaveBeenCalledTimes(2);
     expect(useBookingStore.getState().holdIds).toEqual([]);
   });
+
+  it('does not overwrite orderId on a replacement booking if an earlier createOrder resolves late', async () => {
+    let resolveLateOrder!: (order: typeof pendingOrder) => void;
+    (ordersApi.listFood as any).mockResolvedValue([]);
+    (ordersApi.createOrder as any).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveLateOrder = resolve;
+        })
+    );
+
+    seedBooking();
+    renderPage();
+
+    fireEvent.click(confirmButton());
+    await waitFor(() => expect(ordersApi.createOrder).toHaveBeenCalledTimes(1));
+
+    // User replaces the booking in store with a newer hold for the same showtime before createOrder resolves
+    useBookingStore
+      .getState()
+      .setHolds(['hold-new-1', 'hold-new-2'], new Date(Date.now() + 8 * 60 * 1000).toISOString());
+    useBookingStore.getState().setSelectedSeats([
+      { id: 'seat-9', label: 'E1', price: 105000, seat_type: 'vip' },
+    ]);
+
+    resolveLateOrder(pendingOrder);
+    await waitFor(() => {
+      expect(ordersApi.payOrder).not.toHaveBeenCalled();
+    });
+
+    expect(useBookingStore.getState().orderId).toBeNull();
+    expect(useBookingStore.getState().holdIds).toEqual(['hold-new-1', 'hold-new-2']);
+  });
 });
