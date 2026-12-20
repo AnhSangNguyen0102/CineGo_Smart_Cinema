@@ -12,7 +12,7 @@ Send `Authorization: Bearer <access_token>` on protected routes. Login tokens ex
 |---|---|
 | Guest | Movie, cinema, showtime, seat map and active food catalog |
 | Customer | Own profile, booking history, seat holds, Smart Seat, orders, payments, own QR tickets |
-| Staff | QR check-in |
+| Staff | QR or ticket-code check-in, upcoming showtime list |
 | Admin | Staff check-in, dashboard, users and management operations |
 
 Registration accepts only customer data; role values from a client are not accepted. The first admin is provisioned using `python -m app.create_admin`, not public registration.
@@ -26,7 +26,7 @@ Registration accepts only customer data; role values from a client are not accep
 | `POST /auth/logout` | Any authenticated role | No body | `204`; revokes this bearer session |
 | `GET /auth/me` | Any authenticated role | — | `200 UserPublic` |
 | `PATCH /auth/me` | Any authenticated role | `{ "full_name?", "phone?", "current_password?", "new_password?" }` | `200 UserPublic`; current password required to change password |
-| `POST /auth/password-reset/request` | Guest | `{ "email" }` | `202` generic response; SMTP must be configured or API returns `503` |
+| `POST /auth/password-reset/request` | Guest | `{ "email" }` | `202` generic response. With SMTP configured, emails a reset link (token valid 15 minutes). Outside production without SMTP, the response also carries `demo_token` for local testing; in production without SMTP the API returns `503` |
 | `POST /auth/password-reset/confirm` | Guest | `{ "token", "new_password" }` | `204`; consumes the token and revokes all existing user sessions |
 | `POST /auth/socket-ticket` | Any authenticated role | — | `201 { ticket, expires_at }`; one-use WebSocket credential expires in 30 seconds |
 
@@ -34,12 +34,13 @@ Registration accepts only customer data; role values from a client are not accep
 
 | Method & path | Permission | Behavior |
 |---|---|---|
-| `GET /movies?q=&genre=&status=&sort=&page=&page_size=` | Guest | Paginated movie catalog; `status` is `now_showing` or `coming_soon`; `sort` is `title` (default), `-title`, `duration`, `-duration` or `newest`; page size max 100 |
+| `GET /movies?q=&genre=&language=&status=&sort=&page=&page_size=` | Guest | Paginated movie catalog; `language` matches the movie language code case-insensitively; `status` is `now_showing` or `coming_soon`; `sort` is `title` (default), `-title`, `duration`, `-duration` or `newest`; page size max 100 |
 | `GET /movies/{movie_id}` | Guest | Movie detail, including synopsis, cast, director, rating and media URLs |
 | `GET /cinemas` | Guest | Active cinemas |
 | `GET /showtimes?movie_id=&cinema_id=&date=` | Guest | Future scheduled showtimes with current available seat counts |
 | `GET /showtimes/{showtime_id}/seats` | Guest | Seat map with `available`, `held` or `sold` state and server price (`base_price + seat.price_modifier`) |
 | `GET /food` | Guest | Active in-stock menu and prices |
+| `GET /vouchers` | Guest | Active vouchers whose start/end window includes now, for the offers page |
 | `POST /showtimes/{showtime_id}/seat-holds` | Customer | `{ "seat_ids": ["uuid", ...] }`; atomically holds up to configured maximum for five minutes |
 | `DELETE /seat-holds/{hold_id}` | Owning Customer | Immediately releases one hold; other customers receive a live event |
 | `POST /showtimes/{showtime_id}/smart-seat` | Customer | `{ "count": 2, "together": true, "preferred_zone": "middle" }`; returns up to three ranked available groups |
@@ -83,9 +84,11 @@ The connection ticket is short-lived, one-use and stored hashed; do not use bear
 
 | Method & path | Permission | Behavior |
 |---|---|---|
-| `GET /tickets` | Customer | Own paid-order tickets, including signed QR payload |
+| `GET /payments/{payment_id}` | Owning Customer | One payment attempt with its status and, when succeeded, ticket codes |
+| `GET /tickets` | Customer | Own paid-order tickets, including signed QR payload; issued tickets whose showtime has ended are switched to `expired` |
 | `GET /tickets/{ticket_code}` | Owning Customer | One own ticket |
-| `POST /staff/check-in` | Staff or Admin | `{ "qr_token": "<signed-value>", "showtime_id?": "uuid" }`; validates signature and payment, then atomically checks in once |
+| `POST /staff/check-in` | Staff or Admin | `{ "qr_token": "<signed-value>" }` (scanned) **or** `{ "ticket_code": "TK..." }` (typed, any case), plus optional `"showtime_id"`; exactly one identifier, otherwise `422`. Validates signature/payment, then atomically checks in once; a second scan returns `result: "already_used"`; an ended showtime returns `410` |
+| `GET /staff/showtimes` | Staff or Admin | Showtimes from 4 hours ago to 7 days ahead, with seat availability, for the check-in screen |
 
 ## Admin operations
 
@@ -93,16 +96,24 @@ All routes require `admin`; records referenced by history are deactivated/cancel
 
 | Method & path | Behavior |
 |---|---|
+| `GET /admin/movies?q=&status=&page=&page_size=` | All movies including inactive ones; page size max 200 |
 | `POST /admin/movies`, `PATCH /admin/movies/{movie_id}`, `DELETE /admin/movies/{movie_id}` | Create, edit, or deactivate movies |
+| `GET /admin/cinemas` | All cinemas, active or not, each with its halls |
 | `POST /admin/cinemas`, `PATCH /admin/cinemas/{cinema_id}` | Create/update cinema; upcoming screenings must be cancelled before deactivation |
 | `POST /admin/halls`, `PATCH /admin/halls/{hall_id}/status` | Create/deactivate cinema hall; future screenings must be cancelled first |
+| `GET /admin/halls/{hall_id}/seats` | Every seat of a hall, including inactive ones |
 | `PUT /admin/halls/{hall_id}/seats`, `PATCH /admin/seats/{seat_id}/status` | Create an initial layout or deactivate an unused seat |
+| `PATCH /admin/seats/{seat_id}` | `{ "seat_type?", "price_modifier?", "status?" }`; `409` while the seat has an active hold or ticket |
+| `GET /admin/showtimes?movie_id=&cinema_id=&hall_id=&status=` | Showtimes of any status with hall capacity and sold-seat count |
 | `POST /admin/showtimes` | Schedule a screening; overlapping intervals in one hall are rejected |
+| `PATCH /admin/showtimes/{showtime_id}` | `{ "movie_id?", "hall_id?", "start_at?", "end_at?", "base_price?", "language?", "status?" }`; movie, hall and times cannot change once the showtime has orders (`409`); overlaps are rejected |
 | `PATCH /admin/showtimes/{showtime_id}/cancel` | Cancel a screening without issued tickets and release holds |
+| `GET /admin/food` | All menu items, including inactive and out-of-stock ones |
 | `POST /admin/food`, `PATCH /admin/food/{food_id}` | Manage menu item, price, stock and availability |
+| `GET /admin/vouchers` | All vouchers with usage counts |
 | `POST /admin/vouchers`, `PATCH /admin/vouchers/{voucher_id}` | Create or update a fixed or percentage discount voucher |
-| `GET /admin/users?page=&page_size=`, `PATCH /admin/users/{user_id}` | List and manage roles/status; deactivation revokes active sessions |
-| `GET /admin/orders?page=&page_size=`, `PATCH /admin/orders/{order_id}/cancel` | Inspect and cancel unpaid orders |
+| `GET /admin/users?q=&role=&status=&page=&page_size=`, `PATCH /admin/users/{user_id}` | Search by name or email and manage roles/status; deactivation revokes active sessions |
+| `GET /admin/orders?q=&order_status=&payment_status=&page=&page_size=`, `PATCH /admin/orders/{order_id}/cancel` | Search by order code, customer email or name and inspect orders; cancel unpaid orders |
 | `GET /admin/dashboard?date_from=&date_to=&movie_id=&cinema_id=` | Paid revenue, paid orders, issued tickets, occupancy and daily revenue |
 
 Initial seat layout format:

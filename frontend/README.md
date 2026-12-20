@@ -38,7 +38,7 @@ VITE_USE_MOCK=false
 | Biến | Mặc định | Mô tả |
 | :--- | :--- | :--- |
 | `VITE_API_URL` | `http://localhost:8000/api/v1` | Đường dẫn API backend FastAPI |
-| `VITE_USE_MOCK` | `false` | `false`: gọi API backend thật; `true`: dùng dữ liệu mock nội bộ |
+| `VITE_USE_MOCK` | `false` | `false`: gọi API backend thật; `true`: chỉ phần danh mục phim dùng dữ liệu mẫu nội bộ (đặt vé, vé, soát vé, admin vẫn cần backend) |
 
 ---
 
@@ -60,13 +60,13 @@ npm run dev
 ```bash
 npm run build
 ```
-Lệnh thực thi `tsc -b && vite build` để kiểm tra toàn bộ lỗi TypeScript và tạo gói production tối ưu trong thư mục `dist/`.
+Lệnh thực thi `tsc --noEmit && vite build` để kiểm tra toàn bộ lỗi TypeScript và tạo gói production tối ưu trong thư mục `dist/`.
 
 ### 4. Chạy kiểm thử tự động (Unit Tests)
 ```bash
 npm test
 ```
-Chạy toàn bộ test suites với Vitest (bao gồm kiểm thử đặt vé, thanh toán, chọn ghế, hiển thị vé QR).
+Chạy toàn bộ test suites với Vitest (đặt vé, thanh toán, chọn ghế, vé QR, soát vé, quên mật khẩu, dashboard admin, phân quyền route).
 
 ---
 
@@ -91,15 +91,16 @@ Hệ thống được khởi tạo sẵn các tài khoản demo (mật khẩu ch
 
 1. **Trang chủ (`/`)**:
    - Hero banner động với các phim nổi bật, nút xem trailer và đặt vé nhanh.
-   - Thanh tìm kiếm và bộ lọc thể loại theo thời gian thực.
-   - Danh sách phim Đang chiếu (*Now Showing*) và Sắp chiếu (*Coming Soon*).
+   - Thanh tìm kiếm, bộ lọc thể loại và ngôn ngữ, sắp xếp; nút "Xem thêm phim" tải thêm trang.
+   - Danh sách phim Đang chiếu và Sắp chiếu, có số lượng trên từng tab.
+   - Bộ chọn rạp trên navbar (lưu trên trình duyệt) để chỉ xem suất chiếu của một rạp.
 2. **Chi tiết phim (`/movies/:id`)**:
    - Thông tin chi tiết: đạo diễn, diễn viên, thời lượng, phân loại độ tuổi, ngôn ngữ.
    - Xem trailer modal định dạng 16:9.
    - Lịch chiếu theo ngày và cụm rạp.
 3. **Chọn suất chiếu**:
-   - Chọn rạp và khung giờ chiếu phù hợp.
-   - Bấm **"Book Tickets"** chuyển tiếp đến bước chọn ghế.
+   - Chọn rạp (dùng chung lựa chọn với bộ chọn rạp trên navbar) và khung giờ chiếu phù hợp.
+   - Bấm **"Đặt vé"** chuyển tiếp đến bước chọn ghế.
 4. **Đăng nhập (`/login`)**:
    - Nếu chưa đăng nhập, hệ thống tự động điều hướng sang trang Đăng nhập và giữ lại đích đến thông qua query parameter `?redirect=...`.
    - Sau khi đăng nhập thành công, tự động quay lại đúng màn hình đặt chỗ.
@@ -112,14 +113,28 @@ Hệ thống được khởi tạo sẵn các tài khoản demo (mật khẩu ch
    - Đếm ngược thời gian giữ ghế (countdown timer).
    - Chọn thêm bắp nước, combo đồ uống.
    - Nhập mã voucher giảm giá (nếu có).
-   - Xác nhận đơn hàng (`POST /orders`).
-   - Chọn phương thức thanh toán giả lập (`mock_card`, `mock_wallet`, `mock_cash`) với cơ chế `idempotency_key` chống trùng lặp giao dịch.
+   - Chọn phương thức thanh toán giả lập (`mock_card`, `mock_wallet`, `mock_cash`).
+   - Bấm **"Xác nhận thanh toán"**: tạo đơn (`POST /orders`) rồi thanh toán (`POST /orders/:id/payments`) với `idempotency_key` chống trùng lặp giao dịch. Thanh toán lỗi thì thử lại trên cùng đơn, không tạo đơn mới.
 7. **Nhận vé QR điện tử (`/tickets`)**:
    - Hiển thị danh sách vé đã đặt với đầy đủ 9 trường thông tin (`TicketOut`).
    - Thời gian hiển thị chuẩn múi giờ Việt Nam (`Asia/Ho_Chi_Minh` - `DD/MM/YYYY HH:mm`).
    - Badge trạng thái tiếng Việt: **Đã phát hành**, **Đã check-in**, **Hết hạn**, **Đã hủy**.
    - Làm nổi bật vé vừa thanh toán thành công thông qua query param `?new=...`.
    - Bấm vào từng vé để mở Modal chi tiết kèm mã QR khổ lớn phục vụ việc soát vé.
+
+### Các trang khác
+
+| Route | Vai trò | Nội dung |
+| :--- | :--- | :--- |
+| `/register` | Khách | Đăng ký tài khoản khách hàng |
+| `/forgot-password`, `/reset-password` | Khách | Yêu cầu và đặt lại mật khẩu qua email (khi backend chưa cấu hình SMTP, ngoài production API trả `demo_token` để thử) |
+| `/cinemas` | Khách | Danh sách rạp |
+| `/offers` | Khách | Voucher đang áp dụng |
+| `/profile` | Khách hàng | Sửa thông tin, đổi mật khẩu, lịch sử đơn hàng |
+| `/staff/check-in` | Nhân viên, Admin | Soát vé bằng camera QR hoặc nhập mã vé |
+| `/admin` | Admin | Dashboard doanh thu, tỷ lệ lấp đầy, phim bán chạy |
+| `/admin/movies`, `/admin/cinemas`, `/admin/showtimes` | Admin | Quản lý phim; rạp, phòng và sơ đồ ghế; suất chiếu |
+| `/admin/food`, `/admin/orders`, `/admin/users` | Admin | Đồ ăn và voucher; đơn hàng; người dùng (tìm kiếm, vai trò, khoá tài khoản) |
 
 ---
 
