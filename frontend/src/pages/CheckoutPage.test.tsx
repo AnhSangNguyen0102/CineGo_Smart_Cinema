@@ -5,6 +5,7 @@ import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/re
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import CheckoutPage from './CheckoutPage';
+import { useAuthStore } from '../store/authStore';
 import { useBookingStore } from '../store/bookingStore';
 import * as ordersApi from '../api/orders';
 
@@ -71,6 +72,7 @@ describe('CheckoutPage', () => {
           <Routes>
             <Route path="/" element={<div>Home Page</div>} />
             <Route path="/tickets" element={<div>My Tickets Page</div>} />
+            <Route path="/orders/:orderId" element={<div>Order Detail Page</div>} />
             <Route path="/showtimes/:showtimeId/seats" element={<div>Seat Map Page</div>} />
             <Route path="/checkout" element={<CheckoutPage />} />
           </Routes>
@@ -80,12 +82,16 @@ describe('CheckoutPage', () => {
 
   beforeEach(() => {
     queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    useAuthStore.getState().logout();
     useBookingStore.getState().reset();
+    window.localStorage.clear();
     window.sessionStorage.clear();
     vi.clearAllMocks();
   });
 
   afterEach(() => {
+    useAuthStore.getState().logout();
+    window.localStorage.clear();
     cleanup();
   });
 
@@ -253,6 +259,7 @@ describe('CheckoutPage', () => {
       expect(screen.getByText(/CG12345678/)).toBeDefined();
       expect(screen.getByText(/mô phỏng thất bại/)).toBeDefined();
     });
+    expect(useBookingStore.getState().orderId).toBe('order-123');
     expect((screen.getByRole('button', { name: 'Thêm Bắp rang bơ M' }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByLabelText('Mã giảm giá') as HTMLInputElement).disabled).toBe(true);
 
@@ -283,6 +290,155 @@ describe('CheckoutPage', () => {
     await waitFor(() => expect(screen.getByText('Seat Map Page')).toBeDefined());
     expect(release).toHaveBeenCalledTimes(2);
     expect(useBookingStore.getState().holdIds).toEqual([]);
+  });
+
+  it('does not overwrite orderId on a replacement booking if an earlier createOrder resolves late', async () => {
+    let resolveLateOrder!: (order: typeof pendingOrder) => void;
+    (ordersApi.listFood as any).mockResolvedValue([]);
+    (ordersApi.createOrder as any).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveLateOrder = resolve;
+        })
+    );
+
+    seedBooking();
+    renderPage();
+
+    fireEvent.click(confirmButton());
+    await waitFor(() => expect(ordersApi.createOrder).toHaveBeenCalledTimes(1));
+
+    // User replaces the booking in store with a newer hold for the same showtime before createOrder resolves
+    useBookingStore
+      .getState()
+      .setHolds(['hold-new-1', 'hold-new-2'], new Date(Date.now() + 8 * 60 * 1000).toISOString());
+    useBookingStore.getState().setSelectedSeats([
+      { id: 'seat-9', label: 'E1', price: 105000, seat_type: 'vip' },
+    ]);
+
+    resolveLateOrder(pendingOrder);
+    await waitFor(() => {
+      expect(ordersApi.payOrder).not.toHaveBeenCalled();
+    });
+
+    expect(useBookingStore.getState().orderId).toBeNull();
+    expect(useBookingStore.getState().holdIds).toEqual(['hold-new-1', 'hold-new-2']);
+  });
+
+  it('redirects to the stored pending order detail page on mount instead of creating another order', async () => {
+    (ordersApi.listFood as any).mockResolvedValue([]);
+    seedBooking();
+    useBookingStore.getState().setOrderId('order-existing-1');
+
+    const OrderIdSpy: React.FC = () => {
+      const loc = useLocation();
+      return <div data-testid="order-detail-route">{loc.pathname}</div>;
+    };
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/checkout']}>
+          <Routes>
+            <Route path="/" element={<div>Home Page</div>} />
+            <Route path="/orders/:orderId" element={<OrderIdSpy />} />
+            <Route path="/checkout" element={<CheckoutPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('order-detail-route').textContent).toBe('/orders/order-existing-1');
+    });
+    expect(ordersApi.createOrder).not.toHaveBeenCalled();
+  });
+
+  it('records orderId when createOrder resolves after unmount and redirects on remount without duplicating orders', async () => {
+    let resolveOrder!: (order: typeof pendingOrder) => void;
+    (ordersApi.listFood as any).mockResolvedValue([]);
+    (ordersApi.createOrder as any).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveOrder = resolve;
+        })
+    );
+
+    seedBooking();
+    const { unmount } = renderPage();
+
+    fireEvent.click(confirmButton());
+    await waitFor(() => expect(ordersApi.createOrder).toHaveBeenCalledTimes(1));
+
+    // User navigates away before POST /orders resolves
+    unmount();
+
+    resolveOrder(pendingOrder);
+    await waitFor(() => {
+      expect(useBookingStore.getState().orderId).toBe('order-123');
+    });
+
+    // Returning to /checkout redirects straight to /orders/order-123 instead of creating a duplicate order
+    renderPage();
+    expect(await screen.findByText('Order Detail Page')).toBeDefined();
+    expect(ordersApi.createOrder).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores a late createOrder completion from account A if the active session switched to account B', async () => {
+    let resolveOrderA!: (order: typeof pendingOrder) => void;
+    (ordersApi.listFood as any).mockResolvedValue([]);
+    (ordersApi.createOrder as any).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveOrderA = resolve;
+        })
+    );
+
+    const userA = {
+      id: 'user-a',
+      full_name: 'Customer A',
+      email: 'a@example.com',
+      phone: null,
+      role: 'customer' as const,
+      status: 'active',
+      created_at: '2026-11-01T00:00:00Z',
+    };
+    const userB = {
+      id: 'user-b',
+      full_name: 'Customer B',
+      email: 'b@example.com',
+      phone: null,
+      role: 'customer' as const,
+      status: 'active',
+      created_at: '2026-11-02T00:00:00Z',
+    };
+
+    useAuthStore.getState().login({
+      access_token: 'token-a',
+      token_type: 'bearer',
+      expires_in: 1800,
+      user: userA,
+    });
+    seedBooking();
+    renderPage();
+
+    fireEvent.click(confirmButton());
+    await waitFor(() => expect(ordersApi.createOrder).toHaveBeenCalledTimes(1));
+
+    // Session transitions to account B while booking fields still exist in store
+    useAuthStore.getState().login({
+      access_token: 'token-b',
+      token_type: 'bearer',
+      expires_in: 1800,
+      user: userB,
+    });
+
+    resolveOrderA(pendingOrder);
+    await waitFor(() => {
+      expect(ordersApi.payOrder).not.toHaveBeenCalled();
+    });
+
+    expect(useBookingStore.getState().orderId).toBeNull();
+    expect(screen.queryByText(/CG12345678/)).toBeNull();
   });
 });
 

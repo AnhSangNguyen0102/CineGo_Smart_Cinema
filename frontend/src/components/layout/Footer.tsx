@@ -76,6 +76,11 @@ export const Footer: React.FC = () => {
                   Vé của tôi
                 </Link>
               </li>
+              <li>
+                <Link to="/orders" className={linkClass}>
+                  Đơn hàng của tôi
+                </Link>
+              </li>
             </ul>
           </nav>
 

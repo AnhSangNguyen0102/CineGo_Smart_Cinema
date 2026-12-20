@@ -1,5 +1,5 @@
 import React from 'react';
-import { Film, SearchX, RotateCcw } from 'lucide-react';
+import { ArrowRight, Film, SearchX, RotateCcw } from 'lucide-react';
 import { cn } from '../../utils/cn';
 
 interface EmptyStateProps {
@@ -7,6 +7,8 @@ interface EmptyStateProps {
   title?: string;
   description?: string;
   actionText?: string;
+  /** Optional custom icon for the action button; pass null to hide the icon. */
+  actionIcon?: React.ComponentType<{ className?: string }> | null;
   onAction?: () => void;
   className?: string;
 }
@@ -16,6 +18,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
   title,
   description,
   actionText,
+  actionIcon,
   onAction,
   className,
 }) => {
@@ -30,6 +33,11 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
     defaultAction = 'Xem phim sắp chiếu';
     Icon = Film;
   }
+
+  // Only the default "Xoá bộ lọc" search reset action uses RotateCcw;
+  // navigation/explore actions ("Khám phá phim", "Về trang chủ", ...) use ArrowRight.
+  const isFilterReset = type === 'search' && !actionText;
+  const CustomActionIcon = actionIcon ?? null;
 
   return (
     <div
@@ -54,10 +62,17 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
         <button
           type="button"
           onClick={onAction}
-          className="inline-flex items-center gap-2 px-5 py-2.5 min-h-[44px] bg-cinema-card hover:bg-cinema-hover text-cinema-text font-medium text-sm rounded-btn border border-cinema-border hover:border-cinema-muted/50 transition-all duration-200"
+          className="inline-flex items-center gap-2 px-5 py-2.5 min-h-[44px] bg-cinema-card hover:bg-cinema-hover text-cinema-text font-medium text-sm rounded-btn border border-cinema-border hover:border-cinema-muted/50 transition-all duration-200 cursor-pointer"
         >
-          <RotateCcw className="w-4 h-4 text-brand" />
+          {CustomActionIcon ? (
+            <CustomActionIcon className="w-4 h-4 text-brand" />
+          ) : actionIcon === undefined && isFilterReset ? (
+            <RotateCcw className="w-4 h-4 text-brand" />
+          ) : null}
           <span>{actionText || defaultAction}</span>
+          {actionIcon === undefined && !isFilterReset && (
+            <ArrowRight className="w-4 h-4 text-brand" />
+          )}
         </button>
       )}
     </div>

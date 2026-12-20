@@ -11,7 +11,7 @@ The web client for CineGo Smart Cinema. It connects to the FastAPI backend API (
 | **Vite + React 18** | High-performance build tool and UI library |
 | **TypeScript** | Strict end-to-end type safety |
 | **Tailwind CSS** | Custom cinematic dark theme tokens and utility styling |
-| **React Router v6** | Client-side routing with protected routes and state management |
+| **React Router v7** | Client-side routing with protected routes and state management |
 | **TanStack Query (v5)** | Server state management, smart caching, and re-fetching |
 | **Zustand** | Lightweight client state for auth and seat booking store |
 | **Axios** | HTTP client with automatic Bearer token injection and error handling |
@@ -66,7 +66,7 @@ Lệnh thực thi `tsc --noEmit && vite build` để kiểm tra toàn bộ lỗi
 ```bash
 npm test
 ```
-Chạy toàn bộ test suites với Vitest (đặt vé, thanh toán, chọn ghế, vé QR, soát vé, quên mật khẩu, dashboard admin, phân quyền route).
+Chạy toàn bộ test suites với Vitest (đặt vé, thanh toán, chọn ghế, lịch sử & chi tiết đơn hàng, vé QR, đồng bộ phiên/cô lập cache, soát vé, quên mật khẩu, dashboard admin, phân quyền route).
 
 ---
 
@@ -119,7 +119,8 @@ Hệ thống được khởi tạo sẵn các tài khoản demo (mật khẩu ch
    - Hiển thị danh sách vé đã đặt với đầy đủ 9 trường thông tin (`TicketOut`).
    - Thời gian hiển thị chuẩn múi giờ Việt Nam (`Asia/Ho_Chi_Minh` - `DD/MM/YYYY HH:mm`).
    - Badge trạng thái tiếng Việt: **Đã phát hành**, **Đã check-in**, **Hết hạn**, **Đã hủy**.
-   - Làm nổi bật vé vừa thanh toán thành công thông qua query param `?new=...`.
+   - Làm nổi bật vé vừa thanh toán thành công và mở thẳng vé QR được chuyển từ trang chi tiết đơn hàng qua router state (không đưa mã vé vào URL lịch sử trình duyệt; tự tra cứu vé nếu nằm ngoài 50 vé mới nhất).
+   - Hỗ trợ phân trang tải thêm vé (`Tải thêm`) và giữ nguyên danh sách đã tải khi tải trang kế tiếp thất bại.
    - Bấm vào từng vé để mở Modal chi tiết kèm mã QR khổ lớn phục vụ việc soát vé.
 
 ### Các trang khác
@@ -130,10 +131,11 @@ Hệ thống được khởi tạo sẵn các tài khoản demo (mật khẩu ch
 | `/forgot-password`, `/reset-password` | Khách | Yêu cầu và đặt lại mật khẩu qua email (khi backend chưa cấu hình SMTP, ngoài production API trả `demo_token` để thử) |
 | `/cinemas` | Khách | Danh sách rạp |
 | `/offers` | Khách | Voucher đang áp dụng |
+| `/orders`, `/orders/:orderId` | Khách hàng | Lịch sử đơn hàng (lọc trạng thái, phân trang) và chi tiết đơn hàng (xem ghế/bắp nước/tổng tiền, thanh toán lại đơn chờ, huỷ đơn xác nhận 2 bước, mở thẳng vé QR) |
 | `/profile` | Khách hàng | Sửa thông tin, đổi mật khẩu, lịch sử đơn hàng |
 | `/staff/check-in` | Nhân viên, Admin | Soát vé bằng camera QR hoặc nhập mã vé |
 | `/admin` | Admin | Dashboard doanh thu, tỷ lệ lấp đầy, phim bán chạy |
-| `/admin/movies`, `/admin/cinemas`, `/admin/showtimes` | Admin | Quản lý phim; rạp, phòng và sơ đồ ghế; suất chiếu |
+| `/admin/movies`, `/admin/cinemas`, `/admin/showtimes` | Admin | Quản lý phim; rạp, chỉnh sửa phòng và sơ đồ ghế; suất chiếu |
 | `/admin/food`, `/admin/orders`, `/admin/users` | Admin | Đồ ăn và voucher; đơn hàng; người dùng (tìm kiếm, vai trò, khoá tài khoản) |
 
 ---

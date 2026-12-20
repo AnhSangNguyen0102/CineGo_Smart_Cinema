@@ -29,11 +29,13 @@ export interface BookingState {
   selectedSeats: SelectedSeat[];
   holdIds: string[];
   expiresAt: string | null;
+  orderId: string | null;
 
   setShowtime: (showtime: BookingShowtime | null) => void;
   setSelectedSeats: (seats: SelectedSeat[]) => void;
   toggleSeat: (seat: SelectedSeat) => void;
   setHolds: (holdIds: string[], expiresAt: string | null) => void;
+  setOrderId: (orderId: string | null) => void;
   clearHolds: () => void;
   reset: () => void;
 }
@@ -45,9 +47,10 @@ export const useBookingStore = create<BookingState>()(
       selectedSeats: [],
       holdIds: [],
       expiresAt: null,
+      orderId: null,
 
       setShowtime: (showtime) => {
-        set({ showtime, selectedSeats: [], holdIds: [], expiresAt: null });
+        set({ showtime, selectedSeats: [], holdIds: [], expiresAt: null, orderId: null });
       },
 
       setSelectedSeats: (selectedSeats) => {
@@ -72,11 +75,15 @@ export const useBookingStore = create<BookingState>()(
       },
 
       setHolds: (holdIds, expiresAt) => {
-        set({ holdIds, expiresAt });
+        set({ holdIds, expiresAt, orderId: null });
+      },
+
+      setOrderId: (orderId) => {
+        set({ orderId });
       },
 
       clearHolds: () => {
-        set({ holdIds: [], expiresAt: null });
+        set({ holdIds: [], expiresAt: null, orderId: null });
       },
 
       reset: () => {
@@ -85,6 +92,7 @@ export const useBookingStore = create<BookingState>()(
           selectedSeats: [],
           holdIds: [],
           expiresAt: null,
+          orderId: null,
         });
       },
     }),

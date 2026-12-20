@@ -1,8 +1,9 @@
-import React, { useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useInfiniteQuery, useQueries } from '@tanstack/react-query';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Ticket,
+  Receipt,
   Calendar,
   MapPin,
   QrCode,
@@ -12,6 +13,7 @@ import {
   Clock,
   Film,
   Hourglass,
+  Loader2,
   PartyPopper,
 } from 'lucide-react';
 import Navbar from '../components/layout/Navbar';
@@ -21,17 +23,25 @@ import EmptyState from '../components/ui/EmptyState';
 import ErrorState from '../components/ui/ErrorState';
 import { seatTypeLabel } from '../components/booking/seatTypes';
 import TicketDetailModal from '../components/tickets/TicketDetailModal';
-import { getMyTickets, TicketItem } from '../api/tickets';
+import { getMyTickets, getTicketDetail, TicketItem } from '../api/tickets';
 import {
   formatHallName,
   formatVietnamDateTime,
   formatVietnamTicketDate,
 } from '../utils/formatters';
 import { describeUpcoming, isTicketHistory, shortTicketCode } from '../utils/tickets';
+import { myTicketsQueryKey, ticketDetailQueryKey } from '../utils/customerCache';
+import { useAuthStore } from '../store/authStore';
 import { cn } from '../utils/cn';
 import { tmdbImage } from '../utils/tmdbImage';
 
 type TicketTab = 'upcoming' | 'history' | 'all';
+
+export interface TicketsLocationState {
+  ticketCodes?: string[];
+  newTicketCodes?: string[];
+  ownerUserId?: string | null;
+}
 
 /**
  * Badge for a ticket. Upcoming issued tickets are green; anything in the past is grey so an old
@@ -59,6 +69,8 @@ const getStatusBadge = (ticket: TicketItem, now: Date) => {
   }
 };
 
+const TICKETS_PAGE_SIZE = 50;
+
 const TAB_LABELS: Record<TicketTab, string> = {
   upcoming: 'Sắp chiếu',
   history: 'Lịch sử',
@@ -67,32 +79,196 @@ const TAB_LABELS: Record<TicketTab, string> = {
 
 export const TicketsPage: React.FC = () => {
   const navigate = useNavigate();
+  const location = useLocation();
+  const userId = useAuthStore((s) => s.user?.id ?? null);
   const [searchParams] = useSearchParams();
-  const [selectedTicketCode, setSelectedTicketCode] = useState<string | null>(null);
+  const locationState = (location.state as TicketsLocationState | null) ?? null;
+  const [paramsOwnerUserId, setParamsOwnerUserId] = useState<string | null>(userId);
+  const [selectedTicket, setSelectedTicket] = useState<{
+    code: string;
+    userId: string | null;
+  } | null>(null);
   const [isBannerDismissed, setIsBannerDismissed] = useState(false);
   const [tab, setTab] = useState<TicketTab | null>(null);
+  const autoOpenedKeyRef = useRef<string | null>(null);
+  const clearedStateKeyRef = useRef<string | null>(null);
 
-  const newParam = searchParams.get('new') || '';
-  const newTicketCodes = useMemo(() => {
-    if (!newParam) return new Set<string>();
-    return new Set(
-      newParam
-        .split(',')
-        .map((code) => code.trim())
-        .filter(Boolean)
+  const selectedTicketCode =
+    selectedTicket && selectedTicket.userId === userId ? selectedTicket.code : null;
+  const selectTicket = (code: string | null) =>
+    setSelectedTicket(code ? { code, userId } : null);
+
+  // Close open ticket detail modal and clear ticket handoff state/params whenever the account changes.
+  useEffect(() => {
+    if (paramsOwnerUserId === userId) return;
+    clearedStateKeyRef.current = location.key;
+    setParamsOwnerUserId(userId);
+    setSelectedTicket(null);
+    setTab(null);
+    setIsBannerDismissed(false);
+    autoOpenedKeyRef.current = null;
+    const hasUrlParams =
+      searchParams.has('tickets') || searchParams.has('ticket') || searchParams.has('new');
+    const hasStateHandoff = Boolean(
+      locationState?.ticketCodes?.length || locationState?.newTicketCodes?.length
     );
-  }, [newParam]);
+    if (hasUrlParams || hasStateHandoff) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('tickets');
+      next.delete('ticket');
+      next.delete('new');
+      const nextSearch = next.toString();
+      navigate(
+        { pathname: location.pathname, search: nextSearch ? `?${nextSearch}` : '' },
+        { replace: true, state: null }
+      );
+    }
+  }, [
+    userId,
+    paramsOwnerUserId,
+    searchParams,
+    location.key,
+    location.pathname,
+    locationState,
+    navigate,
+  ]);
+
+  const isSameAccountParams = paramsOwnerUserId === userId;
+  const isValidLocationState = Boolean(
+    isSameAccountParams &&
+      locationState &&
+      clearedStateKeyRef.current !== location.key &&
+      (!locationState.ownerUserId || locationState.ownerUserId === userId)
+  );
+
+  const newParam = isSameAccountParams ? searchParams.get('new') || '' : '';
+  const stateNewTicketCodes = isValidLocationState ? locationState?.newTicketCodes : undefined;
+  const newTicketCodes = useMemo(() => {
+    const codes = new Set<string>();
+    if (newParam) {
+      for (const raw of newParam.split(',')) {
+        const code = raw.trim();
+        if (code) codes.add(code);
+      }
+    }
+    if (Array.isArray(stateNewTicketCodes)) {
+      for (const raw of stateNewTicketCodes) {
+        const code = typeof raw === 'string' ? raw.trim() : '';
+        if (code) codes.add(code);
+      }
+    }
+    return codes;
+  }, [newParam, stateNewTicketCodes]);
+
+  const stateRequestedCodes = isValidLocationState ? locationState?.ticketCodes : undefined;
+  const requestedTicketCodes = useMemo(() => {
+    if (!Array.isArray(stateRequestedCodes) || stateRequestedCodes.length === 0) return [];
+    const seen = new Set<string>();
+    const codes: string[] = [];
+    for (const raw of stateRequestedCodes) {
+      const code = typeof raw === 'string' ? raw.trim() : '';
+      if (code && !seen.has(code)) {
+        seen.add(code);
+        codes.push(code);
+      }
+    }
+    return codes;
+  }, [stateRequestedCodes]);
+
+  const requestedTicketCodesKey = requestedTicketCodes.join(',');
+  useEffect(() => {
+    if (!isSameAccountParams) return;
+    if (requestedTicketCodes.length === 0) {
+      autoOpenedKeyRef.current = null;
+      return;
+    }
+    const openKey = `${userId ?? 'anon'}:${location.key}:${requestedTicketCodesKey}`;
+    if (autoOpenedKeyRef.current !== openKey) {
+      autoOpenedKeyRef.current = openKey;
+      setSelectedTicket({ code: requestedTicketCodes[0], userId });
+    }
+  }, [isSameAccountParams, userId, location.key, requestedTicketCodesKey, requestedTicketCodes]);
 
   const {
-    data: tickets = [],
+    data: ticketPages,
     isLoading,
     isError,
+    isFetchNextPageError,
+    isRefetching,
     refetch,
-  } = useQuery<TicketItem[]>({
-    queryKey: ['my-tickets'],
-    queryFn: () => getMyTickets(1, 50),
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+  } = useInfiniteQuery<TicketItem[]>({
+    queryKey: myTicketsQueryKey(userId),
+    queryFn: ({ pageParam }) => getMyTickets(pageParam as number, TICKETS_PAGE_SIZE),
+    initialPageParam: 1,
+    getNextPageParam: (lastPage, allPages) =>
+      lastPage.length === TICKETS_PAGE_SIZE ? allPages.length + 1 : undefined,
     staleTime: 30 * 1000,
   });
+
+  const listedTickets = useMemo(() => {
+    if (!ticketPages?.pages) return [];
+    const seen = new Set<string>();
+    const flat: TicketItem[] = [];
+    for (const page of ticketPages.pages) {
+      for (const item of page) {
+        if (!seen.has(item.ticket_code)) {
+          seen.add(item.ticket_code);
+          flat.push(item);
+        }
+      }
+    }
+    return flat;
+  }, [ticketPages]);
+
+  const listedTicketCodes = useMemo(
+    () => new Set(listedTickets.map((t) => t.ticket_code)),
+    [listedTickets]
+  );
+
+  // Resolve handed-off order tickets that fall outside the fetched page window via GET /tickets/{code}.
+  const missingRequestedCodes = useMemo(() => {
+    if (isLoading || requestedTicketCodes.length === 0) return [];
+    return requestedTicketCodes.filter((code) => !listedTicketCodes.has(code));
+  }, [isLoading, requestedTicketCodes, listedTicketCodes]);
+
+  const requestedTicketQueries = useQueries({
+    queries: missingRequestedCodes.map((code) => ({
+      queryKey: ticketDetailQueryKey(userId, code),
+      queryFn: () => getTicketDetail(code),
+      staleTime: 30 * 1000,
+      retry: false,
+    })),
+  });
+
+  const failedRequestedTickets = useMemo(
+    () =>
+      missingRequestedCodes
+        .map((code, idx) => ({ code, query: requestedTicketQueries[idx] }))
+        .filter((entry) => Boolean(entry.query?.isError)),
+    [missingRequestedCodes, requestedTicketQueries]
+  );
+
+  const isLoadingRequestedTickets = requestedTicketQueries.some((q) => q.isPending);
+  const hasInitialListError = isError && !isFetchNextPageError;
+
+  const tickets = useMemo(() => {
+    const extra = requestedTicketQueries
+      .map((q) => q.data)
+      .filter((item): item is TicketItem => Boolean(item) && !listedTicketCodes.has(item!.ticket_code));
+    if (extra.length === 0) return listedTickets;
+    const seen = new Set(listedTicketCodes);
+    const merged = [...listedTickets];
+    for (const item of extra) {
+      if (!seen.has(item.ticket_code)) {
+        seen.add(item.ticket_code);
+        merged.push(item);
+      }
+    }
+    return merged;
+  }, [listedTickets, listedTicketCodes, requestedTicketQueries]);
 
   // Upcoming: soonest first. History: most recent first.
   const { upcoming, history } = useMemo(() => {
@@ -150,17 +326,27 @@ export const TicketsPage: React.FC = () => {
             <div className="absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-cinema-dark" />
           </div>
 
-          <div className="relative z-10">
-            <span className="text-xs font-extrabold uppercase tracking-widest text-brand mb-1.5 block">
-              Vé & lịch sử
-            </span>
-            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black text-white tracking-tight">
-              Vé của tôi
-            </h1>
-            <p className="mt-1.5 text-xs sm:text-sm text-cinema-muted">
-              Quản lý các vé xem phim đã thanh toán và xuất trình mã QR tại cổng soát vé.
-            </p>
-            <div className="w-16 h-1 bg-gradient-to-r from-brand to-rose-400 rounded-full mt-3.5" />
+          <div className="relative z-10 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+            <div>
+              <span className="text-xs font-extrabold uppercase tracking-widest text-brand mb-1.5 block">
+                Vé & lịch sử
+              </span>
+              <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black text-white tracking-tight">
+                Vé của tôi
+              </h1>
+              <p className="mt-1.5 text-xs sm:text-sm text-cinema-muted">
+                Quản lý các vé xem phim đã thanh toán và xuất trình mã QR tại cổng soát vé.
+              </p>
+              <div className="w-16 h-1 bg-gradient-to-r from-brand to-rose-400 rounded-full mt-3.5" />
+            </div>
+
+            <Link
+              to="/orders"
+              className="inline-flex items-center gap-2 self-start sm:self-end px-4 py-2.5 min-h-[42px] rounded-full bg-white/5 hover:bg-white/10 border border-white/15 hover:border-white/30 text-xs font-semibold text-slate-200 hover:text-white transition-colors"
+            >
+              <Receipt className="w-4 h-4 text-brand" />
+              <span>Lịch sử đơn hàng</span>
+            </Link>
           </div>
         </div>
 
@@ -192,7 +378,74 @@ export const TicketsPage: React.FC = () => {
           </div>
         )}
 
-        {isLoading ? (
+        {/* Inline initial list failure when handed-off tickets are retained or loading */}
+        {!isLoading &&
+          hasInitialListError &&
+          (tickets.length > 0 || failedRequestedTickets.length > 0 || isLoadingRequestedTickets) && (
+            <div
+              role="alert"
+              className="mb-6 p-4 rounded-2xl bg-red-500/15 border border-red-500/35 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm"
+            >
+              <div className="flex items-start gap-2.5 text-red-200">
+                <AlertCircle className="w-5 h-5 text-red-300 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-bold">Không thể tải đầy đủ danh sách vé</p>
+                  <p className="text-xs text-red-100/75 mt-0.5">
+                    Các vé đã tải bên dưới vẫn được giữ lại. Vui lòng thử tải lại danh sách vé.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={isRefetching}
+                onClick={() => refetch()}
+                className="self-start sm:self-center inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-red-500/20 hover:bg-red-500/30 border border-red-400/40 text-xs font-bold text-white transition-colors disabled:opacity-50 cursor-pointer shrink-0"
+              >
+                {isRefetching && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>Thử tải lại danh sách</span>
+              </button>
+            </div>
+          )}
+
+        {/* Inline recovery for failed handed-off order tickets */}
+        {!isLoading && failedRequestedTickets.length > 0 && (
+          <div
+            role="alert"
+            className="mb-6 p-4 rounded-2xl bg-amber-500/10 border border-amber-500/35 text-sm space-y-3"
+          >
+            <div className="flex items-start gap-2.5 text-amber-200">
+              <AlertCircle className="w-5 h-5 text-amber-300 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-bold">Không thể tải một số vé từ đơn hàng</p>
+                <p className="text-xs text-amber-100/75 mt-0.5">
+                  Các vé khác đã tải vẫn hiển thị bình thường. Bạn có thể thử tải lại từng mã vé bên dưới.
+                </p>
+              </div>
+            </div>
+            <ul className="space-y-2">
+              {failedRequestedTickets.map(({ code, query }) => (
+                <li
+                  key={code}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-black/25 border border-white/10 px-3.5 py-2"
+                >
+                  <span className="font-mono text-xs font-bold text-white">{code}</span>
+                  <button
+                    type="button"
+                    disabled={query.isFetching}
+                    onClick={() => query.refetch()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-semibold text-white transition-colors disabled:opacity-50 cursor-pointer"
+                  >
+                    {query.isFetching && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    <span>Thử lại vé {code}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {isLoading ||
+        (isLoadingRequestedTickets && tickets.length === 0 && failedRequestedTickets.length === 0) ? (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 animate-pulse">
             {Array.from({ length: 4 }).map((_, idx) => (
               <div
@@ -201,14 +454,14 @@ export const TicketsPage: React.FC = () => {
               />
             ))}
           </div>
-        ) : isError ? (
+        ) : hasInitialListError && tickets.length === 0 && failedRequestedTickets.length === 0 ? (
           <ErrorState
             title="Không thể tải danh sách vé"
             message="Đã có lỗi xảy ra khi kết nối tới máy chủ. Vui lòng thử lại."
             retryText="Thử lại"
             onRetry={() => refetch()}
           />
-        ) : tickets.length === 0 ? (
+        ) : tickets.length === 0 && failedRequestedTickets.length === 0 ? (
           <EmptyState
             type="now_showing"
             title="Chưa có vé nào"
@@ -216,7 +469,7 @@ export const TicketsPage: React.FC = () => {
             actionText="Khám phá phim"
             onAction={() => navigate('/')}
           />
-        ) : (
+        ) : tickets.length === 0 ? null : (
           <>
             {/* Tabs */}
             <div
@@ -269,9 +522,28 @@ export const TicketsPage: React.FC = () => {
                 ) : (
                   <p>Chưa có vé nào trong lịch sử.</p>
                 )}
+                {(hasNextPage || isFetchNextPageError) && (
+                  <div className="mt-4 flex flex-col items-center gap-2">
+                    {isFetchNextPageError && (
+                      <p role="alert" className="text-xs text-red-300">
+                        Không thể tải thêm vé. Vui lòng thử lại.
+                      </p>
+                    )}
+                    <button
+                      type="button"
+                      disabled={isFetchingNextPage}
+                      onClick={() => fetchNextPage()}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-semibold text-white transition-colors disabled:opacity-50 cursor-pointer"
+                    >
+                      {isFetchingNextPage && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                      <span>{isFetchNextPageError ? 'Thử tải thêm lại' : 'Tải thêm vé'}</span>
+                    </button>
+                  </div>
+                )}
               </div>
             ) : (
               /* Two columns from 1024px, one on phones */
+              <>
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 {visibleTickets.map((ticket) => {
                   const isNew = newTicketCodes.has(ticket.ticket_code);
@@ -464,7 +736,7 @@ export const TicketsPage: React.FC = () => {
 
                               <button
                                 type="button"
-                                onClick={() => setSelectedTicketCode(ticket.ticket_code)}
+                                onClick={() => selectTicket(ticket.ticket_code)}
                                 className={cn(
                                   'inline-flex items-center justify-center gap-1.5 px-4 min-h-[44px] rounded-full text-xs font-bold transition-all duration-200 cursor-pointer shadow-md active:scale-95 shrink-0',
                                   isPast
@@ -484,6 +756,35 @@ export const TicketsPage: React.FC = () => {
                   );
                 })}
               </div>
+              {(hasNextPage || isFetchNextPageError) && (
+                <div className="mt-8 flex flex-col items-center gap-3">
+                  {isFetchNextPageError && (
+                    <div
+                      role="alert"
+                      className="px-4 py-2.5 rounded-xl bg-red-500/15 border border-red-500/35 text-xs text-red-200 flex items-center gap-2"
+                    >
+                      <AlertCircle className="w-4 h-4 text-red-300 shrink-0" />
+                      <span>Không thể tải thêm vé. Các vé đã tải vẫn được giữ bên trên.</span>
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    disabled={isFetchingNextPage}
+                    onClick={() => fetchNextPage()}
+                    className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/15 hover:border-white/30 text-xs font-semibold text-slate-200 hover:text-white transition-colors disabled:opacity-50 cursor-pointer"
+                  >
+                    {isFetchingNextPage && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    <span>
+                      {isFetchingNextPage
+                        ? 'Đang tải thêm vé...'
+                        : isFetchNextPageError
+                          ? 'Thử tải thêm lại'
+                          : 'Tải thêm vé'}
+                    </span>
+                  </button>
+                </div>
+              )}
+              </>
             )}
           </>
         )}
@@ -493,8 +794,8 @@ export const TicketsPage: React.FC = () => {
             ticketCode={selectedTicketCode}
             tickets={tickets}
             getBadge={(t) => getStatusBadge(t, new Date())}
-            onSelect={setSelectedTicketCode}
-            onClose={() => setSelectedTicketCode(null)}
+            onSelect={(code) => selectTicket(code)}
+            onClose={() => selectTicket(null)}
           />
         )}
       </main>

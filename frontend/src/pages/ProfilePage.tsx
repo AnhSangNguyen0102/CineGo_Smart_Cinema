@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -20,9 +20,10 @@ import {
 import Navbar from '../components/layout/Navbar';
 import Footer from '../components/layout/Footer';
 import AmbientEffects from '../components/effects/AmbientEffects';
-import { useAuthStore } from '../store/authStore';
+import { readStoredAccessToken, useAuthStore } from '../store/authStore';
 import { updateProfile } from '../api/auth';
 import { listMyOrders, cancelOrder, OrderResponse } from '../api/orders';
+import { clearCustomerQueryCache, myOrdersQueryKey } from '../utils/customerCache';
 import { formatCurrencyVND, formatVietnamDateTime } from '../utils/formatters';
 
 const ORDER_STATUS_BADGE: Record<string, { label: string; cls: string }> = {
@@ -58,6 +59,7 @@ export const ProfilePage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'profile' | 'orders'>(initialTab);
 
   const user = useAuthStore((s) => s.user);
+  const userId = user?.id ?? null;
   const setUser = useAuthStore((s) => s.setUser);
   const logout = useAuthStore((s) => s.logout);
   const queryClient = useQueryClient();
@@ -74,21 +76,49 @@ export const ProfilePage: React.FC = () => {
   const [orderNotice, setOrderNotice] = useState<string | null>(null);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
 
+  const mountedRef = useRef(true);
+  const prevUserIdRef = useRef<string | null>(userId);
+  const saveRequestIdRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  // Reset account-owned form fields and transient notices whenever the active account changes
+  // (e.g., cross-tab rehydration adopting another user).
+  useEffect(() => {
+    if (prevUserIdRef.current === userId) return;
+    prevUserIdRef.current = userId;
+    saveRequestIdRef.current += 1;
+    setFullName(user?.full_name || '');
+    setPhone(user?.phone || '');
+    setCurrentPassword('');
+    setNewPassword('');
+    setConfirmPassword('');
+    setFormError(null);
+    setFormSuccess(null);
+    setIsSaving(false);
+    setOrderNotice(null);
+    setCancellingId(null);
+  }, [userId, user?.full_name, user?.phone]);
+
   const {
     data: orders = [],
     isLoading: isOrdersLoading,
     isError: isOrdersError,
     refetch: refetchOrders,
   } = useQuery({
-    queryKey: ['my-orders'],
+    queryKey: myOrdersQueryKey(userId, 1, 50),
     queryFn: () => listMyOrders(1, 50),
-    enabled: activeTab === 'orders',
+    enabled: Boolean(userId && activeTab === 'orders'),
   });
 
   const cancelMutation = useMutation({
     mutationFn: (orderId: string) => cancelOrder(orderId),
     onSuccess: () => {
-      setOrderNotice('Đã hủy đơn đặt vé và giải phóng ghế thành công.');
       queryClient.invalidateQueries({ queryKey: ['my-orders'] });
     },
   });
@@ -124,6 +154,28 @@ export const ProfilePage: React.FC = () => {
       }
     }
 
+    const { access_token: initiatingToken, user: initiatingUser } = useAuthStore.getState();
+    const initiatingUserId = initiatingUser?.id ?? null;
+    if (!initiatingToken || !initiatingUserId) {
+      setFormError('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+      return;
+    }
+
+    if (readStoredAccessToken() !== initiatingToken) {
+      void useAuthStore.persist?.rehydrate?.();
+      return;
+    }
+
+    const requestId = ++saveRequestIdRef.current;
+    const isStillInitiatingSession = () => {
+      const current = useAuthStore.getState();
+      return (
+        current.access_token === initiatingToken &&
+        current.user?.id === initiatingUserId &&
+        readStoredAccessToken() === initiatingToken
+      );
+    };
+
     setIsSaving(true);
     try {
       const payload: Record<string, string | null | undefined> = {
@@ -136,36 +188,67 @@ export const ProfilePage: React.FC = () => {
         payload.new_password_confirmation = confirmPassword;
       }
 
-      const updated = await updateProfile(payload);
-      setUser(updated);
-
-      if (changingPassword) {
-        logout();
-        navigate('/login?reset=1', { replace: true });
+      const updated = await updateProfile(payload, initiatingToken);
+      if (!isStillInitiatingSession() || updated.id !== initiatingUserId) {
+        // Another tab signed into a different account or logged out while the save was in flight.
+        if (readStoredAccessToken() !== initiatingToken) {
+          void useAuthStore.persist?.rehydrate?.();
+        }
         return;
       }
 
-      setFormSuccess('Đã cập nhật thông tin hồ sơ thành công.');
+      setUser(updated, initiatingToken);
+
+      if (changingPassword) {
+        clearCustomerQueryCache(queryClient);
+        logout();
+        if (mountedRef.current) {
+          navigate('/login?reset=1', { replace: true });
+        }
+        return;
+      }
+
+      if (mountedRef.current && saveRequestIdRef.current === requestId) {
+        setFormSuccess('Đã cập nhật thông tin hồ sơ thành công.');
+      }
     } catch (err: any) {
-      setFormError(
-        err?.response?.data?.detail ||
-          err?.message ||
-          'Không thể cập nhật hồ sơ. Vui lòng kiểm tra lại.'
-      );
+      if (!isStillInitiatingSession()) {
+        if (readStoredAccessToken() !== initiatingToken) {
+          void useAuthStore.persist?.rehydrate?.();
+        }
+        return;
+      }
+      if (mountedRef.current && saveRequestIdRef.current === requestId) {
+        setFormError(
+          err?.response?.data?.detail ||
+            err?.message ||
+            'Không thể cập nhật hồ sơ. Vui lòng kiểm tra lại.'
+        );
+      }
     } finally {
-      setIsSaving(false);
+      if (mountedRef.current && saveRequestIdRef.current === requestId) {
+        setIsSaving(false);
+      }
     }
   };
 
   const handleCancelOrder = async (order: OrderResponse) => {
+    const initiatingUserId = useAuthStore.getState().user?.id ?? null;
     setOrderNotice(null);
     setCancellingId(order.id);
     try {
       await cancelMutation.mutateAsync(order.id);
+      if (mountedRef.current && useAuthStore.getState().user?.id === initiatingUserId) {
+        setOrderNotice('Đã hủy đơn đặt vé và giải phóng ghế thành công.');
+      }
     } catch (err: any) {
-      setOrderNotice(err?.response?.data?.detail || 'Không thể hủy đơn hàng này.');
+      if (mountedRef.current && useAuthStore.getState().user?.id === initiatingUserId) {
+        setOrderNotice(err?.response?.data?.detail || 'Không thể hủy đơn hàng này.');
+      }
     } finally {
-      setCancellingId(null);
+      if (mountedRef.current && useAuthStore.getState().user?.id === initiatingUserId) {
+        setCancellingId(null);
+      }
     }
   };
 

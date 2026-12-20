@@ -305,6 +305,7 @@ def test_create_order_with_food_items_and_get_orders() -> None:
 
         assert order_data["showtime_id"] == showtime_id
         assert order_data["seat_ids"] == [seat_id]
+        assert order_data["ticket_codes"] == []
         assert len(order_data["items"]) == 2
 
         items_by_ref = {item["ref_id"]: item for item in order_data["items"]}
@@ -432,7 +433,13 @@ def test_tickets_endpoints_include_poster_url() -> None:
             db.add(ticket)
             db.commit()
 
+            order_id = str(order.id)
             ticket_code = ticket.ticket_code
+
+        # Paid order detail includes its issued ticket codes for direct QR handoff
+        order_detail_res = client.get(f"/api/v1/orders/{order_id}", headers=auth_headers)
+        assert order_detail_res.status_code == 200
+        assert order_detail_res.json()["ticket_codes"] == [ticket_code]
 
         # Test list endpoint: GET /api/v1/tickets
         list_res = client.get("/api/v1/tickets", headers=auth_headers)
@@ -753,7 +760,9 @@ def test_catalog_language_vouchers_smart_seat_staff_checkin_and_admin_crud() -> 
         assert client.get("/api/v1/admin/food", headers=admin_headers).status_code == 200
         assert client.get("/api/v1/admin/vouchers", headers=admin_headers).status_code == 200
         assert len(client.get(f"/api/v1/admin/users?q={cust_email}", headers=admin_headers).json()) == 1
-        assert len(client.get(f"/api/v1/admin/orders?q={order_data['order_code']}", headers=admin_headers).json()) == 1
+        admin_orders = client.get(f"/api/v1/admin/orders?q={order_data['order_code']}", headers=admin_headers).json()
+        assert len(admin_orders) == 1
+        assert "ticket_codes" not in admin_orders[0]
         assert client.patch(f"/api/v1/admin/seats/{seat1_id}", headers=admin_headers, json={"seat_type": "vip", "price_modifier": 20000}).status_code == 409
         assert client.patch(
             f"/api/v1/admin/halls/{h1_id}",

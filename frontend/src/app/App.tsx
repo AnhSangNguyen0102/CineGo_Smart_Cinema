@@ -11,6 +11,8 @@ import ProfilePage from '../pages/ProfilePage';
 import CinemasPage from '../pages/CinemasPage';
 import OffersPage from '../pages/OffersPage';
 import TicketsPage from '../pages/TicketsPage';
+import OrdersPage from '../pages/OrdersPage';
+import OrderDetailPage from '../pages/OrderDetailPage';
 import SeatSelectionPage from '../pages/SeatSelectionPage';
 import CheckoutPage from '../pages/CheckoutPage';
 import StaffCheckInPage from '../pages/StaffCheckInPage';
@@ -31,7 +33,11 @@ const queryClient = new QueryClient({
     queries: {
       refetchOnWindowFocus: false,
       staleTime: 5 * 60 * 1000,
-      retry: 1,
+      retry: (failureCount, err: unknown) => {
+        const status = (err as { response?: { status?: number } })?.response?.status;
+        if (status === 401 || status === 403 || status === 404) return false;
+        return failureCount < 1;
+      },
     },
   },
 });
@@ -62,6 +68,22 @@ export const App: React.FC = () => {
               element={
                 <ProtectedRoute>
                   <TicketsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/orders"
+              element={
+                <ProtectedRoute>
+                  <OrdersPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/orders/:orderId"
+              element={
+                <ProtectedRoute>
+                  <OrderDetailPage />
                 </ProtectedRoute>
               }
             />

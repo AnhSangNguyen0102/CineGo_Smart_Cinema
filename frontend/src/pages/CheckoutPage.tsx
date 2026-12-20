@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertCircle,
   ArrowLeft,
@@ -28,6 +28,7 @@ import ErrorState from '../components/ui/ErrorState';
 import { FOOD_CATEGORY_TABS, PAYMENT_OPTIONS } from '../components/booking/paymentMethods';
 import { summarizeSeats } from '../components/booking/seatTypes';
 import { getFoodImage } from '../components/booking/foodImages';
+import { readStoredAccessToken, useAuthStore } from '../store/authStore';
 import { useBookingStore } from '../store/bookingStore';
 import { releaseHold } from '../api/booking';
 import {
@@ -53,7 +54,10 @@ function generateIdempotencyKey(): string {
 
 export const CheckoutPage: React.FC = () => {
   const navigate = useNavigate();
-  const { showtime, selectedSeats, holdIds, expiresAt, reset } = useBookingStore();
+  const queryClient = useQueryClient();
+  const userId = useAuthStore((s) => s.user?.id ?? null);
+  const { showtime, selectedSeats, holdIds, expiresAt, orderId, setOrderId, reset } =
+    useBookingStore();
 
   // Wait for persist rehydration before deciding whether to redirect
   const [hasHydrated, setHasHydrated] = useState(() => {
@@ -149,15 +153,45 @@ export const CheckoutPage: React.FC = () => {
   // Set right before this page clears the store and navigates away itself (paid or cancelled),
   // so the redirect below does not send the user home instead.
   const leavingRef = useRef(false);
+  const mountedRef = useRef(true);
+  const localOrderIdRef = useRef<string | null>(null);
+  const prevUserIdRef = useRef<string | null>(userId);
 
-  // 2. Redirect to home only after rehydration finishes, if there are no holdIds in store and it wasn't due to expiration
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  // Clear local order state if the active account changes while CheckoutPage is mounted.
+  useEffect(() => {
+    if (prevUserIdRef.current === userId) return;
+    prevUserIdRef.current = userId;
+    localOrderIdRef.current = null;
+    setConfirmedOrder(null);
+    setCreateOrderError(null);
+    setPaymentError(null);
+  }, [userId]);
+
+  const hasStoredPendingOrder = Boolean(
+    hasHydrated && orderId && !confirmedOrder && localOrderIdRef.current !== orderId
+  );
+
+  // 2. After rehydration, resume any already-created pending order on its detail page rather than
+  // letting CheckoutPage attempt to create a duplicate order; otherwise redirect home if no holds exist.
   useEffect(() => {
     if (!hasHydrated || leavingRef.current) return;
+    if (orderId && !confirmedOrder && localOrderIdRef.current !== orderId) {
+      leavingRef.current = true;
+      navigate(`/orders/${orderId}`, { replace: true });
+      return;
+    }
     if (isExpired) return;
     if (!holdIds || holdIds.length === 0) {
       navigate('/', { replace: true });
     }
-  }, [hasHydrated, holdIds, isExpired, navigate]);
+  }, [hasHydrated, orderId, confirmedOrder, holdIds, isExpired, navigate]);
 
   // 3. Fetch available food items
   const {
@@ -288,8 +322,54 @@ export const CheckoutPage: React.FC = () => {
   // Step A: create the order (POST /orders). Returns null when it failed.
   const createOrderStep = async (): Promise<OrderResponse | null> => {
     if (!showtime || selectedSeats.length === 0) return null;
+    const initialBooking = useBookingStore.getState();
+    if (initialBooking.orderId) {
+      leavingRef.current = true;
+      navigate(`/orders/${initialBooking.orderId}`, { replace: true });
+      return null;
+    }
+
+    const initialAuth = useAuthStore.getState();
+    const capturedUserId = initialAuth.user?.id ?? null;
+    const capturedToken = initialAuth.access_token;
+    if (capturedToken && readStoredAccessToken() !== capturedToken) {
+      void useAuthStore.persist?.rehydrate?.();
+      return null;
+    }
+
     setIsCreatingOrder(true);
     setCreateOrderError(null);
+
+    const capturedShowtimeId = initialBooking.showtime?.id ?? null;
+    const capturedExpiresAt = initialBooking.expiresAt;
+    const capturedHoldIds = [...initialBooking.holdIds];
+    const capturedSeatIds = initialBooking.selectedSeats.map((s) => s.id);
+
+    const isSameSession = () => {
+      const currentAuth = useAuthStore.getState();
+      if (
+        (currentAuth.user?.id ?? null) !== capturedUserId ||
+        currentAuth.access_token !== capturedToken
+      ) {
+        return false;
+      }
+      if (capturedToken && readStoredAccessToken() !== capturedToken) {
+        return false;
+      }
+      return true;
+    };
+
+    const isSameBooking = () => {
+      const current = useBookingStore.getState();
+      return (
+        current.showtime?.id === capturedShowtimeId &&
+        current.expiresAt === capturedExpiresAt &&
+        current.holdIds.length === capturedHoldIds.length &&
+        current.holdIds.every((id, idx) => id === capturedHoldIds[idx]) &&
+        current.selectedSeats.length === capturedSeatIds.length &&
+        current.selectedSeats.every((s, idx) => s.id === capturedSeatIds[idx])
+      );
+    };
 
     try {
       const order = await createOrder({
@@ -298,11 +378,37 @@ export const CheckoutPage: React.FC = () => {
         food_items: chosenFood.map(({ item, qty }) => ({ food_item_id: item.id, quantity: qty })),
         voucher_code: appliedVoucher?.code,
       });
+      if (!isSameSession()) {
+        if (capturedToken && readStoredAccessToken() !== capturedToken) {
+          void useAuthStore.persist?.rehydrate?.();
+        }
+        return null;
+      }
+      void queryClient.invalidateQueries({ queryKey: ['my-orders'] });
+      if (!isSameBooking()) {
+        return null;
+      }
+      if (mountedRef.current) {
+        localOrderIdRef.current = order.id;
+      }
+      setOrderId(order.id);
+      if (!mountedRef.current) {
+        return null;
+      }
       setConfirmedOrder(order);
       // Fresh idempotency key for this newly created order
       idempotencyKeyRef.current = generateIdempotencyKey();
       return order;
     } catch (err: any) {
+      if (!isSameSession()) {
+        if (capturedToken && readStoredAccessToken() !== capturedToken) {
+          void useAuthStore.persist?.rehydrate?.();
+        }
+        return null;
+      }
+      if (!mountedRef.current || !isSameBooking()) {
+        return null;
+      }
       const status = err?.response?.status;
       const detail = err?.response?.data?.detail;
       const detailStr = typeof detail === 'string' ? detail : '';
@@ -327,12 +433,36 @@ export const CheckoutPage: React.FC = () => {
       }
       return null;
     } finally {
-      setIsCreatingOrder(false);
+      if (mountedRef.current) {
+        setIsCreatingOrder(false);
+      }
     }
   };
 
   // Step B: pay the order (POST /orders/:id/payments)
   const payStep = async (order: OrderResponse) => {
+    const initialAuth = useAuthStore.getState();
+    const capturedUserId = initialAuth.user?.id ?? null;
+    const capturedToken = initialAuth.access_token;
+    if (capturedToken && readStoredAccessToken() !== capturedToken) {
+      void useAuthStore.persist?.rehydrate?.();
+      return;
+    }
+
+    const isSameSession = () => {
+      const currentAuth = useAuthStore.getState();
+      if (
+        (currentAuth.user?.id ?? null) !== capturedUserId ||
+        currentAuth.access_token !== capturedToken
+      ) {
+        return false;
+      }
+      if (capturedToken && readStoredAccessToken() !== capturedToken) {
+        return false;
+      }
+      return true;
+    };
+
     setIsPaying(true);
     setPaymentError(null);
 
@@ -349,7 +479,17 @@ export const CheckoutPage: React.FC = () => {
         simulated_result: simulateFailure ? 'failed' : 'succeeded',
       });
 
+      if (!isSameSession()) {
+        if (capturedToken && readStoredAccessToken() !== capturedToken) {
+          void useAuthStore.persist?.rehydrate?.();
+        }
+        return;
+      }
+
       if (res.status === 'succeeded') {
+        void queryClient.invalidateQueries({ queryKey: ['my-orders'] });
+        void queryClient.invalidateQueries({ queryKey: ['order-detail'] });
+        void queryClient.invalidateQueries({ queryKey: ['my-tickets'] });
         leavingRef.current = true;
         reset();
         const ticketCodesParam = res.ticket_codes?.length
@@ -357,12 +497,20 @@ export const CheckoutPage: React.FC = () => {
           : '';
         navigate(`/tickets${ticketCodesParam}`, { replace: true });
       } else {
+        void queryClient.invalidateQueries({ queryKey: ['my-orders'] });
+        void queryClient.invalidateQueries({ queryKey: ['order-detail'] });
         idempotencyKeyRef.current = generateIdempotencyKey();
         setPaymentError(
           'Giao dịch không thành công (mô phỏng thất bại). Vui lòng thử lại hoặc chọn phương thức khác.'
         );
       }
     } catch (err: any) {
+      if (!isSameSession()) {
+        if (capturedToken && readStoredAccessToken() !== capturedToken) {
+          void useAuthStore.persist?.rehydrate?.();
+        }
+        return;
+      }
       if (err?.response) {
         // Server replied with an error: prepare a new idempotency key for the next attempt
         idempotencyKeyRef.current = generateIdempotencyKey();
@@ -374,7 +522,9 @@ export const CheckoutPage: React.FC = () => {
         setPaymentError('Lỗi kết nối mạng khi thanh toán. Bấm "Xác nhận thanh toán" để gửi lại.');
       }
     } finally {
-      setIsPaying(false);
+      if (mountedRef.current) {
+        setIsPaying(false);
+      }
     }
   };
 
@@ -392,6 +542,8 @@ export const CheckoutPage: React.FC = () => {
     try {
       if (confirmedOrder) {
         await cancelOrder(confirmedOrder.id);
+        void queryClient.invalidateQueries({ queryKey: ['my-orders'] });
+        void queryClient.invalidateQueries({ queryKey: ['order-detail'] });
       } else if (holdIds.length > 0) {
         await Promise.allSettled(holdIds.map((id) => releaseHold(id)));
       }
@@ -415,8 +567,8 @@ export const CheckoutPage: React.FC = () => {
   const isLocked = Boolean(confirmedOrder);
   const metaLine = [showtime?.language, showtime?.ageRating].filter(Boolean).join(' • ');
 
-  // While store is rehydrating from sessionStorage, show clean loading view
-  if (!hasHydrated) {
+  // While store is rehydrating from sessionStorage or redirecting to a stored pending order, show clean loading view
+  if (!hasHydrated || hasStoredPendingOrder) {
     return (
       <div className="relative min-h-screen bg-transparent text-cinema-text flex flex-col overflow-x-clip">
         <Navbar />
@@ -887,8 +1039,13 @@ export const CheckoutPage: React.FC = () => {
                 <p className="text-[11px] text-cinema-muted">
                   <Lock className="inline w-3 h-3 mr-1 -mt-0.5" />
                   Đơn{' '}
-                  <span className="font-mono text-accent-gold">{confirmedOrder.order_code}</span> đã
-                  được tạo; bắp nước và mã giảm giá đã khóa.
+                  <Link
+                    to={`/orders/${confirmedOrder.id}`}
+                    className="font-mono text-accent-gold underline underline-offset-2 hover:text-white transition-colors"
+                  >
+                    {confirmedOrder.order_code}
+                  </Link>{' '}
+                  đã được tạo; bắp nước và mã giảm giá đã khóa.
                 </p>
               )}
 

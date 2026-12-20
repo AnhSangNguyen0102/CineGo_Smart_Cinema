@@ -47,8 +47,8 @@ Registration accepts only customer data; role values from a client are not accep
 | `GET /showtimes/{showtime_id}/live-seats?ticket=<one-use-ticket>` (WebSocket) | Authenticated one-use ticket | Connect after `POST /auth/socket-ticket`; broadcasts `seat_status_changed` event and changed seat IDs. Re-fetch the seat map after each event. |
 | `POST /vouchers/preview` | Customer | `{ "code", "subtotal" }` → `{ "code", "voucher_type", "discount" }`; 422 when the code is unknown, inactive, expired, used up or the subtotal is below its minimum. Preview only: `POST /orders` recomputes the discount |
 | `POST /orders` | Customer | `{ "showtime_id", "seat_ids": [...], "food_items": [{ "food_item_id", "quantity" }], "voucher_code?" }`; validates active holds and computes all prices on the server |
-| `GET /orders?page=&page_size=` | Customer | Own booking history only |
-| `GET /orders/{order_id}` | Owning Customer | Own order details only |
+| `GET /orders?page=&page_size=` | Customer | Own booking history only; paid orders include `ticket_codes` |
+| `GET /orders/{order_id}` | Owning Customer | Own order details only; paid orders include `ticket_codes` for direct QR handoff |
 | `DELETE /orders/{order_id}` | Owning Customer | Cancels unpaid order and releases its seat holds; paid orders require a separate refund workflow |
 
 Live WebSocket event:
@@ -85,7 +85,7 @@ The connection ticket is short-lived, one-use and stored hashed; do not use bear
 | Method & path | Permission | Behavior |
 |---|---|---|
 | `GET /payments/{payment_id}` | Owning Customer | One payment attempt with its status and, when succeeded, ticket codes |
-| `GET /tickets` | Customer | Own paid-order tickets, including signed QR payload; issued tickets whose showtime has ended are switched to `expired` |
+| `GET /tickets?page=&page_size=` | Customer | Own paid-order tickets ordered deterministically by `(created_at DESC, id DESC)`, including signed QR payload; issued tickets whose showtime has ended are switched to `expired` |
 | `GET /tickets/{ticket_code}` | Owning Customer | One own ticket |
 | `POST /staff/check-in` | Staff or Admin | `{ "qr_token": "<signed-value>" }` (scanned) **or** `{ "ticket_code": "TK..." }` (typed, any case), plus optional `"showtime_id"`; exactly one identifier, otherwise `422`. Validates signature/payment, then atomically checks in once; a second scan returns `result: "already_used"`; an ended showtime returns `410` |
 | `GET /staff/showtimes` | Staff or Admin | Showtimes from 4 hours ago to 7 days ahead, with seat availability, for the check-in screen |
@@ -100,9 +100,9 @@ All routes require `admin`; records referenced by history are deactivated/cancel
 | `POST /admin/movies`, `PATCH /admin/movies/{movie_id}`, `DELETE /admin/movies/{movie_id}` | Create, edit, or deactivate movies |
 | `GET /admin/cinemas` | All cinemas, active or not, each with its halls |
 | `POST /admin/cinemas`, `PATCH /admin/cinemas/{cinema_id}` | Create/update cinema; upcoming screenings must be cancelled before deactivation |
-| `POST /admin/halls`, `PATCH /admin/halls/{hall_id}/status` | Create/deactivate cinema hall; future screenings must be cancelled first |
+| `POST /admin/halls`, `PATCH /admin/halls/{hall_id}`, `PATCH /admin/halls/{hall_id}/status` | Create, edit (name, type, dimensions; shrinking returns `409` while an affected active seat has an active hold or ticket), or deactivate a cinema hall; future screenings must be cancelled before deactivation |
 | `GET /admin/halls/{hall_id}/seats` | Every seat of a hall, including inactive ones |
-| `PUT /admin/halls/{hall_id}/seats`, `PATCH /admin/seats/{seat_id}/status` | Create an initial layout or deactivate an unused seat |
+| `PUT /admin/halls/{hall_id}/seats`, `PATCH /admin/seats/{seat_id}/status` | Create or update a hall's seat layout (with optional `rows_count` and `columns_count`; omitted seats are deactivated, and modifying/removing seats with active holds or tickets returns `409`), or toggle an unused seat's status |
 | `PATCH /admin/seats/{seat_id}` | `{ "seat_type?", "price_modifier?", "status?" }`; `409` while the seat has an active hold or ticket |
 | `GET /admin/showtimes?movie_id=&cinema_id=&hall_id=&status=` | Showtimes of any status with hall capacity and sold-seat count |
 | `POST /admin/showtimes` | Schedule a screening; overlapping intervals in one hall are rejected |
@@ -113,10 +113,10 @@ All routes require `admin`; records referenced by history are deactivated/cancel
 | `GET /admin/vouchers` | All vouchers with usage counts |
 | `POST /admin/vouchers`, `PATCH /admin/vouchers/{voucher_id}` | Create or update a fixed or percentage discount voucher |
 | `GET /admin/users?q=&role=&status=&page=&page_size=`, `PATCH /admin/users/{user_id}` | Search by name or email and manage roles/status; deactivation revokes active sessions |
-| `GET /admin/orders?q=&order_status=&payment_status=&page=&page_size=`, `PATCH /admin/orders/{order_id}/cancel` | Search by order code, customer email or name and inspect orders; cancel unpaid orders |
+| `GET /admin/orders?q=&order_status=&payment_status=&page=&page_size=`, `PATCH /admin/orders/{order_id}/cancel` | Search by order code, customer email or name and inspect orders (`AdminOrderOut`, without customer `ticket_codes`); cancel unpaid orders |
 | `GET /admin/dashboard?date_from=&date_to=&movie_id=&cinema_id=` | Paid revenue, paid orders, issued tickets, occupancy and daily revenue |
 
-Initial seat layout format:
+Seat layout format (`rows_count` and `columns_count` are optional and must be provided together):
 
 ```json
 {

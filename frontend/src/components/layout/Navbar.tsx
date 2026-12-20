@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useLocation, Link, useNavigate } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   User,
   Menu,
@@ -7,6 +8,7 @@ import {
   Search,
   ChevronDown,
   Ticket,
+  Receipt,
   LogOut,
   ScanLine,
   LayoutDashboard,
@@ -18,6 +20,7 @@ import NavbarCinemaSelect from './NavbarCinemaSelect';
 import { useAuthStore } from '../../store/authStore';
 import { logout as apiLogout } from '../../api/auth';
 import { cn } from '../../utils/cn';
+import { clearCustomerQueryCache } from '../../utils/customerCache';
 import { useCatalogFilters } from '../../hooks/useCatalogFilters';
 import { MovieStatus } from '../../types/movie';
 
@@ -27,6 +30,7 @@ interface NavbarProps {
 
 export const Navbar: React.FC<NavbarProps> = () => {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const userMenuRef = useRef<HTMLDivElement>(null);
@@ -101,6 +105,7 @@ export const Navbar: React.FC<NavbarProps> = () => {
     } catch {
       // safe fallback
     } finally {
+      clearCustomerQueryCache(queryClient);
       storeLogout();
       navigate('/');
     }
@@ -174,18 +179,8 @@ export const Navbar: React.FC<NavbarProps> = () => {
             <NavbarSearch className="flex-1 min-w-[200px]" />
           </div>
 
-          {/* 3. Right Action: quick booking + account + responsive menu buttons */}
+          {/* 3. Right Action: account + responsive menu buttons */}
           <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
-            {/* Booked tickets: secondary icon button (signed-out visitors are sent to log in first) */}
-            <Link
-              to="/tickets"
-              title="Vé đã đặt"
-              aria-label="Vé đã đặt"
-              className="hidden sm:inline-flex items-center justify-center w-10 h-10 rounded-btn text-slate-200 hover:text-white hover:bg-white/10 border border-white/10 hover:border-white/20 transition-colors"
-            >
-              <Ticket className="w-4 h-4" />
-            </Link>
-
             {/* Account / User Button (sm:flex) */}
             <div className="hidden sm:flex items-center">
               {isAuthenticated && user ? (
@@ -224,6 +219,14 @@ export const Navbar: React.FC<NavbarProps> = () => {
                         >
                           <Ticket className="w-3.5 h-3.5 text-brand" />
                           <span>Vé của tôi</span>
+                        </Link>
+                        <Link
+                          to="/orders"
+                          onClick={() => setUserMenuOpen(false)}
+                          className="flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-slate-200 hover:text-white hover:bg-white/10 transition-colors"
+                        >
+                          <Receipt className="w-3.5 h-3.5 text-brand" />
+                          <span>Đơn hàng của tôi</span>
                         </Link>
                         <Link
                           to="/profile"
@@ -360,6 +363,14 @@ export const Navbar: React.FC<NavbarProps> = () => {
                 >
                   <Ticket className="w-4 h-4 text-brand" />
                   <span>Vé của tôi</span>
+                </Link>
+                <Link
+                  to="/orders"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="flex items-center gap-2 px-3 py-2.5 text-sm font-semibold rounded-btn bg-cinema-surface text-cinema-text border border-cinema-border hover:bg-cinema-hover"
+                >
+                  <Receipt className="w-4 h-4 text-brand" />
+                  <span>Đơn hàng của tôi</span>
                 </Link>
                 <Link
                   to="/profile"

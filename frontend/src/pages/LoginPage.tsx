@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useNavigate, useLocation, useSearchParams } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { Eye, EyeOff, Lock, Mail, AlertCircle, Loader2, LogIn } from 'lucide-react';
 import Navbar from '../components/layout/Navbar';
 import Footer from '../components/layout/Footer';
@@ -7,17 +8,23 @@ import AmbientEffects from '../components/effects/AmbientEffects';
 import { login as apiLogin } from '../api/auth';
 import { useAuthStore } from '../store/authStore';
 import { getDefaultRouteForRole } from '../components/auth/ProtectedRoute';
+import { clearCustomerQueryCache } from '../utils/customerCache';
 import CineGoLogo from '../components/CineGoLogo';
 
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
+  const queryClient = useQueryClient();
   const [searchParams] = useSearchParams();
   const storeLogin = useAuthStore((state) => state.login);
-  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  const isAuthenticated = useAuthStore(
+    (state) => state.isAuthenticated && !state.isTokenExpired()
+  );
   const currentUser = useAuthStore((state) => state.user);
   const user = useAuthStore((state) => state.user);
-  const sessionExpired = useAuthStore((state) => state.sessionExpired);
+  const sessionExpired = useAuthStore(
+    (state) => state.sessionExpired || (state.isAuthenticated && state.isTokenExpired())
+  );
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -82,6 +89,7 @@ export const LoginPage: React.FC = () => {
         password,
       });
 
+      clearCustomerQueryCache(queryClient);
       storeLogin(response);
       navigate(explicitRedirect || getDefaultRouteForRole(response.user.role), { replace: true });
     } catch (err: any) {

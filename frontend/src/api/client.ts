@@ -1,5 +1,5 @@
 import axios, { AxiosError } from 'axios';
-import { useAuthStore } from '../store/authStore';
+import { readRawStoredAccessToken, useAuthStore } from '../store/authStore';
 
 const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';
 
@@ -11,26 +11,33 @@ export const apiClient = axios.create({
   timeout: 10000,
 });
 
-// Attach Bearer token if stored
+function extractBearerToken(headers: unknown): string | null {
+  if (!headers || typeof headers !== 'object') return null;
+  const headerObj = headers as Record<string, unknown> & { get?: (name: string) => unknown };
+  const raw =
+    typeof headerObj.get === 'function'
+      ? headerObj.get('Authorization')
+      : headerObj.Authorization ?? headerObj.authorization;
+  if (typeof raw === 'string' && raw.startsWith('Bearer ')) {
+    return raw.slice(7);
+  }
+  return null;
+}
+
+// Attach Bearer token synchronously from this tab's active auth store so requests
+// cannot pick up a newer session's token between invocation and dispatch.
 apiClient.interceptors.request.use(
   (config) => {
-    let token = localStorage.getItem('cinego_token') || localStorage.getItem('access_token');
-    if (token) {
-      if (token.startsWith('{')) {
-        try {
-          const parsed = JSON.parse(token);
-          token = parsed?.state?.access_token || parsed?.access_token || null;
-        } catch {
-          token = null;
-        }
-      }
+    if (!extractBearerToken(config.headers)) {
+      const token = useAuthStore.getState().access_token;
       if (token) {
         config.headers.Authorization = `Bearer ${token}`;
       }
     }
     return config;
   },
-  (error) => Promise.reject(error)
+  (error) => Promise.reject(error),
+  { synchronous: true }
 );
 
 // Response interceptor to normalize FastAPI error responses
@@ -38,13 +45,22 @@ apiClient.interceptors.response.use(
   (response) => response,
   (error: AxiosError<{ detail?: string | Array<{ loc: string[]; msg: string; type: string }> }>) => {
     if (error.response?.status === 401) {
-      // The token expired or was revoked on the server. Clear the session and flag it as expired,
-      // so ProtectedRoute sends the user to /login with an explanation instead of silently.
-      localStorage.removeItem('access_token');
+      const sentToken = extractBearerToken(error.config?.headers);
       try {
-        useAuthStore.getState().expireSession();
+        const currentToken = useAuthStore.getState().access_token;
+        if (sentToken && sentToken === currentToken) {
+          if (readRawStoredAccessToken() !== sentToken) {
+            // Another tab already cleared or replaced the session; sync without writing back.
+            void useAuthStore.persist?.rehydrate?.();
+          } else {
+            // The token expired or was revoked on the server. Clear the session and flag it as
+            // expired so ProtectedRoute sends the user to /login with an explanation.
+            useAuthStore.getState().expireSession();
+            localStorage.removeItem('access_token');
+          }
+        }
       } catch {
-        localStorage.removeItem('cinego_token');
+        // Safe fallback if called before store init
       }
     }
 

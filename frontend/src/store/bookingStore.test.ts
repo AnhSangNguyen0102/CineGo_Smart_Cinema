@@ -103,6 +103,7 @@ describe('bookingStore', () => {
     useBookingStore.getState().setShowtime(mockShowtime);
     useBookingStore.getState().toggleSeat(mockSeat1);
     useBookingStore.getState().setHolds(['hold-1'], '2026-11-25T19:05:00Z');
+    useBookingStore.getState().setOrderId('ord-1');
 
     useBookingStore.getState().reset();
 
@@ -111,5 +112,24 @@ describe('bookingStore', () => {
     expect(state.selectedSeats).toEqual([]);
     expect(state.holdIds).toEqual([]);
     expect(state.expiresAt).toBeNull();
+    expect(state.orderId).toBeNull();
+  });
+
+  it('tracks orderId and clears it when starting new holds or changing showtime', () => {
+    useBookingStore.getState().setShowtime(mockShowtime);
+    useBookingStore.getState().setHolds(['hold-1'], '2026-11-25T19:05:00Z');
+    useBookingStore.getState().setOrderId('ord-1');
+    expect(useBookingStore.getState().orderId).toBe('ord-1');
+
+    useBookingStore.getState().setHolds(['hold-2'], '2026-11-25T19:10:00Z');
+    expect(useBookingStore.getState().orderId).toBeNull();
+
+    useBookingStore.getState().setOrderId('ord-2');
+    useBookingStore.getState().clearHolds();
+    expect(useBookingStore.getState().orderId).toBeNull();
+
+    useBookingStore.getState().setOrderId('ord-3');
+    useBookingStore.getState().setShowtime({ ...mockShowtime, id: 'showtime-456' });
+    expect(useBookingStore.getState().orderId).toBeNull();
   });
 });

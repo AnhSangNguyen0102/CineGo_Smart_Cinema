@@ -60,10 +60,18 @@ export interface UpdateProfilePayload {
 
 /**
  * Update current user's profile or password.
+ * Pass `accessToken` to explicitly pin the request to the initiating session.
  * Endpoint: PATCH /api/v1/auth/me
  */
-export async function updateProfile(payload: UpdateProfilePayload): Promise<UserPublic> {
-  const { data } = await apiClient.patch<UserPublic>('/auth/me', payload);
+export async function updateProfile(
+  payload: UpdateProfilePayload,
+  accessToken?: string
+): Promise<UserPublic> {
+  const { data } = await apiClient.patch<UserPublic>(
+    '/auth/me',
+    payload,
+    accessToken ? { headers: { Authorization: `Bearer ${accessToken}` } } : undefined
+  );
   return data;
 }
 
