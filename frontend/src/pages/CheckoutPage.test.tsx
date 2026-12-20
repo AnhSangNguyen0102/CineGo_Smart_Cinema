@@ -344,8 +344,7 @@ describe('CheckoutPage post-payment navigation', () => {
       </QueryClientProvider>
     );
 
-    fireEvent.click(await screen.findByRole('button', { name: /Xác nhận đơn hàng/i }));
-    fireEvent.click(await screen.findByRole('button', { name: /Thanh toán/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /Xác nhận thanh toán/i }));
 
     await waitFor(() => {
       expect(screen.getByTestId('tickets-route').textContent).toBe('/tickets?new=CG-TKT-999');

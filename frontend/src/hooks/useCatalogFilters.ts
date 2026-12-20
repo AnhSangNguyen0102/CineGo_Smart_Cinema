@@ -44,17 +44,10 @@ export function getFiltersFromURL(): CatalogFilters {
   const q = params.get('q') || '';
   const genre = params.get('genre') || 'All';
   const language = params.get('lang') || 'All';
-  const sort = (params.get('sort') as SortOption) || 'title-asc';
-  const page = parseInt(params.get('page') || '1', 10);
+  const rawSort = params.get('sort') as SortOption | null;
+  const sort = rawSort && SORT_OPTIONS.includes(rawSort) ? rawSort : DEFAULT_SORT;
 
-  return {
-    q,
-    genre,
-    language,
-    tab,
-    sort,
-    page: isNaN(page) || page < 1 ? 1 : page,
-  };
+  return { q, genre, language, tab, sort };
 }
 
 export function updateURLParams(
@@ -168,7 +161,7 @@ export function useCatalogFilters() {
   }, []);
 
   const setLanguage = useCallback((language: string) => {
-    updateURLParams({ language, page: 1 });
+    updateURLParams({ language });
   }, []);
 
   const setTab = useCallback((tab: MovieStatus) => {
@@ -188,11 +181,11 @@ export function useCatalogFilters() {
   }, []);
 
   const clearLanguage = useCallback(() => {
-    updateURLParams({ language: 'All', page: 1 });
+    updateURLParams({ language: 'All' });
   }, []);
 
   const clearAll = useCallback(() => {
-    updateURLParams({ q: '', genre: 'All', language: 'All', sort: 'title-asc', page: 1 });
+    updateURLParams({ q: '', genre: 'All', language: 'All', sort: DEFAULT_SORT });
   }, []);
 
   return {

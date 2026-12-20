@@ -203,10 +203,20 @@ describe('ShowtimePicker - preferred cinema filter', () => {
     expect(screen.getByRole('heading', { name: 'CineGo Thủ Đức' })).toBeDefined();
     expect(screen.queryByRole('heading', { name: 'CineGo Landmark 81' })).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Xem tất cả rạp' }));
+    fireEvent.click(screen.getByRole('button', { name: /Tất cả rạp/ }));
 
     expect(screen.getByRole('heading', { name: 'CineGo Landmark 81' })).toBeDefined();
     expect(useCinemaStore.getState().cinemaId).toBeNull();
+  });
+
+  it('picking a cinema pill narrows the list and updates the navbar choice', () => {
+    renderPicker();
+
+    fireEvent.click(screen.getByRole('button', { name: 'CineGo Thủ Đức' }));
+
+    expect(useCinemaStore.getState().cinemaId).toBe('cin-2');
+    expect(screen.getByRole('heading', { name: 'CineGo Thủ Đức' })).toBeDefined();
+    expect(screen.queryByRole('heading', { name: 'CineGo Landmark 81' })).toBeNull();
   });
 
   it('lists every cinema when none is picked', () => {

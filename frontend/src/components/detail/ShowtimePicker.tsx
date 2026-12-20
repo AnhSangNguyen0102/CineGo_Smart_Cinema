@@ -36,18 +36,16 @@ export const ShowtimePicker: React.FC<ShowtimePickerProps> = ({ movie }) => {
   const { cinemaId: preferredCinemaId, setCinemaId } = useCinemaStore();
 
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
-  const [selectedCinemaId, setSelectedCinemaId] = useState<string>('all');
   const [selectedShowtimeId, setSelectedShowtimeId] = useState<string | null>(null);
 
   const days = useMemo(() => groupShowtimesByDay(showtimes ?? []), [showtimes]);
   const activeDay = days.find((day) => day.date === selectedDate) ?? days[0];
 
-  const visibleCinemas = useMemo(() => {
-    if (!activeDay) return [];
-    if (selectedCinemaId === 'all') return activeDay.cinemas;
-    const filtered = activeDay.cinemas.filter((c) => c.cinemaId === selectedCinemaId);
-    return filtered.length > 0 ? filtered : activeDay.cinemas;
-  }, [activeDay, selectedCinemaId]);
+  // The cinema picked in the navbar (or the pills below) narrows the list; "all cinemas" shows every one.
+  const preferredCinema = cinemas.find((c) => c.id === preferredCinemaId) ?? null;
+  const visibleCinemas = activeDay
+    ? activeDay.cinemas.filter((c) => !preferredCinema || c.cinemaId === preferredCinema.id)
+    : [];
 
   // Derived on every refetch, so a showtime that just sold out can't stay selected.
   const selection = visibleCinemas
@@ -58,15 +56,8 @@ export const ShowtimePicker: React.FC<ShowtimePickerProps> = ({ movie }) => {
 
   const today = getCinemaDate(new Date());
 
-  // The cinema picked in the navbar narrows the list; "all cinemas" shows every one.
-  const preferredCinema = cinemas.find((c) => c.id === preferredCinemaId) ?? null;
-  const visibleCinemas = activeDay
-    ? activeDay.cinemas.filter((c) => !preferredCinema || c.cinemaId === preferredCinema.id)
-    : [];
-
   const handleSelectDate = (date: string) => {
     setSelectedDate(date);
-    setSelectedCinemaId('all');
     setSelectedShowtimeId(null);
   };
 
@@ -182,35 +173,35 @@ export const ShowtimePicker: React.FC<ShowtimePickerProps> = ({ movie }) => {
             })}
           </div>
 
-          {/* Cinema Filter Pills (UC-04) */}
-          {activeDay.cinemas.length > 1 && (
+          {/* Cinema filter pills (UC-04): same choice as the navbar cinema picker */}
+          {(activeDay.cinemas.length > 1 || preferredCinema) && (
             <div className="mt-4 flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => {
-                  setSelectedCinemaId('all');
+                  setCinemaId(null);
                   setSelectedShowtimeId(null);
                 }}
                 className={cn(
                   'px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-colors cursor-pointer',
-                  selectedCinemaId === 'all'
+                  !preferredCinema
                     ? 'bg-white/15 border-white/30 text-white'
                     : 'bg-white/5 border-white/10 text-cinema-muted hover:text-white hover:bg-white/10'
                 )}
               >
-                All Cinemas ({activeDay.cinemas.length})
+                Tất cả rạp ({activeDay.cinemas.length})
               </button>
               {activeDay.cinemas.map((c) => (
                 <button
                   key={c.cinemaId}
                   type="button"
                   onClick={() => {
-                    setSelectedCinemaId(c.cinemaId);
+                    setCinemaId(c.cinemaId);
                     setSelectedShowtimeId(null);
                   }}
                   className={cn(
                     'px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-colors cursor-pointer',
-                    selectedCinemaId === c.cinemaId
+                    preferredCinema?.id === c.cinemaId
                       ? 'bg-brand/20 border-brand text-white'
                       : 'bg-white/5 border-white/10 text-cinema-muted hover:text-white hover:bg-white/10'
                   )}
