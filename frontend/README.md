@@ -11,7 +11,7 @@ The web client for CineGo Smart Cinema. It connects to the FastAPI backend API (
 | **Vite + React 18** | High-performance build tool and UI library |
 | **TypeScript** | Strict end-to-end type safety |
 | **Tailwind CSS** | Custom cinematic dark theme tokens and utility styling |
-| **React Router v6** | Client-side routing with protected routes and state management |
+| **React Router v7** | Client-side routing with protected routes and state management |
 | **TanStack Query (v5)** | Server state management, smart caching, and re-fetching |
 | **Zustand** | Lightweight client state for auth and seat booking store |
 | **Axios** | HTTP client with automatic Bearer token injection and error handling |
@@ -135,7 +135,7 @@ Hệ thống được khởi tạo sẵn các tài khoản demo (mật khẩu ch
 | `/profile` | Khách hàng | Sửa thông tin, đổi mật khẩu, lịch sử đơn hàng |
 | `/staff/check-in` | Nhân viên, Admin | Soát vé bằng camera QR hoặc nhập mã vé |
 | `/admin` | Admin | Dashboard doanh thu, tỷ lệ lấp đầy, phim bán chạy |
-| `/admin/movies`, `/admin/cinemas`, `/admin/showtimes` | Admin | Quản lý phim; rạp, phòng và sơ đồ ghế; suất chiếu |
+| `/admin/movies`, `/admin/cinemas`, `/admin/showtimes` | Admin | Quản lý phim; rạp, chỉnh sửa phòng và sơ đồ ghế; suất chiếu |
 | `/admin/food`, `/admin/orders`, `/admin/users` | Admin | Đồ ăn và voucher; đơn hàng; người dùng (tìm kiếm, vai trò, khoá tài khoản) |
 
 ---

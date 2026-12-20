@@ -100,9 +100,9 @@ All routes require `admin`; records referenced by history are deactivated/cancel
 | `POST /admin/movies`, `PATCH /admin/movies/{movie_id}`, `DELETE /admin/movies/{movie_id}` | Create, edit, or deactivate movies |
 | `GET /admin/cinemas` | All cinemas, active or not, each with its halls |
 | `POST /admin/cinemas`, `PATCH /admin/cinemas/{cinema_id}` | Create/update cinema; upcoming screenings must be cancelled before deactivation |
-| `POST /admin/halls`, `PATCH /admin/halls/{hall_id}/status` | Create/deactivate cinema hall; future screenings must be cancelled first |
+| `POST /admin/halls`, `PATCH /admin/halls/{hall_id}`, `PATCH /admin/halls/{hall_id}/status` | Create, edit (name, type, dimensions; shrinking returns `409` while an affected active seat has an active hold or ticket), or deactivate a cinema hall; future screenings must be cancelled before deactivation |
 | `GET /admin/halls/{hall_id}/seats` | Every seat of a hall, including inactive ones |
-| `PUT /admin/halls/{hall_id}/seats`, `PATCH /admin/seats/{seat_id}/status` | Create an initial layout or deactivate an unused seat |
+| `PUT /admin/halls/{hall_id}/seats`, `PATCH /admin/seats/{seat_id}/status` | Create or update a hall's seat layout (with optional `rows_count` and `columns_count`; omitted seats are deactivated, and modifying/removing seats with active holds or tickets returns `409`), or toggle an unused seat's status |
 | `PATCH /admin/seats/{seat_id}` | `{ "seat_type?", "price_modifier?", "status?" }`; `409` while the seat has an active hold or ticket |
 | `GET /admin/showtimes?movie_id=&cinema_id=&hall_id=&status=` | Showtimes of any status with hall capacity and sold-seat count |
 | `POST /admin/showtimes` | Schedule a screening; overlapping intervals in one hall are rejected |
@@ -113,10 +113,10 @@ All routes require `admin`; records referenced by history are deactivated/cancel
 | `GET /admin/vouchers` | All vouchers with usage counts |
 | `POST /admin/vouchers`, `PATCH /admin/vouchers/{voucher_id}` | Create or update a fixed or percentage discount voucher |
 | `GET /admin/users?q=&role=&status=&page=&page_size=`, `PATCH /admin/users/{user_id}` | Search by name or email and manage roles/status; deactivation revokes active sessions |
-| `GET /admin/orders?q=&order_status=&payment_status=&page=&page_size=`, `PATCH /admin/orders/{order_id}/cancel` | Search by order code, customer email or name and inspect orders; cancel unpaid orders |
+| `GET /admin/orders?q=&order_status=&payment_status=&page=&page_size=`, `PATCH /admin/orders/{order_id}/cancel` | Search by order code, customer email or name and inspect orders (`AdminOrderOut`, without customer `ticket_codes`); cancel unpaid orders |
 | `GET /admin/dashboard?date_from=&date_to=&movie_id=&cinema_id=` | Paid revenue, paid orders, issued tickets, occupancy and daily revenue |
 
-Initial seat layout format:
+Seat layout format (`rows_count` and `columns_count` are optional and must be provided together):
 
 ```json
 {
