@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, CalendarClock, Pencil, XCircle, Loader2, AlertCircle, X } from 'lucide-react';
+import { Plus, CalendarClock, Pencil, XCircle, Loader2, AlertCircle, X, Armchair } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import AdminLayout from '../../components/admin/AdminLayout';
 import {
   listAdminShowtimes,
@@ -159,14 +160,23 @@ export const AdminShowtimesPage: React.FC = () => {
       title="Quản lý Suất chiếu"
       subtitle="Lập lịch chiếu phim theo phòng, tự động kiểm tra trùng giờ và điều chỉnh giá vé cơ bản."
       actions={
-        <button
-          type="button"
-          onClick={openCreateModal}
-          className="inline-flex items-center gap-2 rounded-btn bg-brand px-4 py-2.5 text-xs font-bold text-white shadow-lg shadow-brand/25 hover:bg-brand/90"
-        >
-          <Plus className="h-4 w-4" />
-          Tạo suất chiếu
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <Link
+            to="/admin/cinemas"
+            className="inline-flex items-center gap-2 rounded-btn border border-cinema-border bg-cinema-cardElevated px-4 py-2.5 text-xs font-bold text-white hover:border-brand"
+          >
+            <Armchair className="h-4 w-4" />
+            Phòng & sơ đồ ghế
+          </Link>
+          <button
+            type="button"
+            onClick={openCreateModal}
+            className="inline-flex items-center gap-2 rounded-btn bg-brand px-4 py-2.5 text-xs font-bold text-white shadow-lg shadow-brand/25 hover:bg-brand/90"
+          >
+            <Plus className="h-4 w-4" />
+            Tạo suất chiếu
+          </button>
+        </div>
       }
     >
       {/* Filters */}

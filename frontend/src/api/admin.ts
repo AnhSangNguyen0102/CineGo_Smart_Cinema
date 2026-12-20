@@ -204,6 +204,14 @@ export async function createAdminHall(payload: {
   return data;
 }
 
+export async function updateAdminHall(
+  hallId: string,
+  payload: Partial<Pick<AdminHall, 'name' | 'hall_type' | 'rows_count' | 'columns_count'>>
+): Promise<AdminHall> {
+  const { data } = await apiClient.patch<AdminHall>(`/admin/halls/${hallId}`, payload);
+  return data;
+}
+
 export async function updateAdminHallStatus(
   hallId: string,
   status: 'active' | 'inactive'
@@ -224,9 +232,15 @@ export async function createAdminHallSeatLayout(
     seat_number: number;
     seat_type: 'standard' | 'vip' | 'couple' | 'accessible';
     price_modifier: number;
-  }>
-): Promise<{ hall_id: string; created_seats: number }> {
-  const { data } = await apiClient.put(`/admin/halls/${hallId}/seats`, { seats });
+  }>,
+  dimensions?: { rows_count: number; columns_count: number }
+): Promise<{
+  hall_id: string;
+  created_seats: number;
+  updated_seats?: number;
+  deactivated_seats?: number;
+}> {
+  const { data } = await apiClient.put(`/admin/halls/${hallId}/seats`, { seats, ...dimensions });
   return data;
 }
 

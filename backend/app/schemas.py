@@ -412,6 +412,29 @@ class AdminHallStatusUpdate(BaseModel):
     status: Literal["active", "inactive"]
 
 
+class AdminHallUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    hall_type: str | None = Field(default=None, min_length=1, max_length=60)
+    rows_count: int | None = Field(default=None, gt=0, le=100)
+    columns_count: int | None = Field(default=None, gt=0, le=100)
+
+    @field_validator("name", "hall_type")
+    @classmethod
+    def clean_hall_fields(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        value = value.strip()
+        if not value:
+            raise ValueError("Hall name and type cannot be blank")
+        return value
+
+    @model_validator(mode="after")
+    def reject_null_values(self) -> "AdminHallUpdate":
+        if any(value is None for value in self.model_dump(exclude_unset=True).values()):
+            raise ValueError("Hall fields cannot be null")
+        return self
+
+
 class AdminSeatStatusUpdate(BaseModel):
     status: Literal["active", "inactive"]
 
@@ -421,13 +444,18 @@ class AdminSeatCreate(BaseModel):
     seat_number: int = Field(gt=0)
     seat_type: Literal["standard", "vip", "couple", "accessible"] = "standard"
     price_modifier: Decimal = Field(default=Decimal("0"), ge=0, max_digits=10, decimal_places=2)
+    status: Literal["active", "inactive"] = "active"
 
 
 class AdminSeatLayoutCreate(BaseModel):
-    seats: list[AdminSeatCreate] = Field(min_length=1, max_length=1000)
+    seats: list[AdminSeatCreate] = Field(max_length=1000)
+    rows_count: int | None = Field(default=None, gt=0, le=100)
+    columns_count: int | None = Field(default=None, gt=0, le=100)
 
     @model_validator(mode="after")
     def unique_seats(self) -> "AdminSeatLayoutCreate":
+        if (self.rows_count is None) != (self.columns_count is None):
+            raise ValueError("Both hall dimensions must be provided together")
         keys = [(seat.row_label, seat.seat_number) for seat in self.seats]
         if len(set(keys)) != len(keys):
             raise ValueError("Seat positions must be unique")

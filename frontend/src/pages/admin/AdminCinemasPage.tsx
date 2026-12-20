@@ -10,6 +10,7 @@ import {
   AlertCircle,
   Grid,
   X,
+  RotateCcw,
 } from 'lucide-react';
 import AdminLayout from '../../components/admin/AdminLayout';
 import {
@@ -17,6 +18,7 @@ import {
   createAdminCinema,
   updateAdminCinema,
   createAdminHall,
+  updateAdminHall,
   updateAdminHallStatus,
   listAdminHallSeats,
   createAdminHallSeatLayout,
@@ -34,6 +36,61 @@ const SEAT_TYPE_BADGE: Record<AdminSeat['seat_type'], string> = {
   accessible: 'border-sky-500/70 bg-sky-500/20 text-sky-200',
 };
 
+const getRowLabel = (index: number): string => {
+  let value = index + 1;
+  let label = '';
+  while (value > 0) {
+    const remainder = (value - 1) % 26;
+    label = String.fromCharCode(65 + remainder) + label;
+    value = Math.floor((value - 1) / 26);
+  }
+  return label;
+};
+
+const generateSeatLayout = (
+  hall: AdminHall,
+  options: {
+    vipFromRow: string;
+    vipModifier: number;
+    coupleLastRow: boolean;
+    coupleModifier: number;
+  }
+): AdminSeat[] => {
+  const generated: AdminSeat[] = [];
+  const totalRows = Math.min(26, hall.rows_count);
+  const vipFromRow = options.vipFromRow.trim().toUpperCase() || 'Z';
+
+  for (let rowIndex = 0; rowIndex < totalRows; rowIndex++) {
+    const rowLabel = getRowLabel(rowIndex);
+    const isLast = rowIndex === totalRows - 1;
+    const isVip = rowLabel >= vipFromRow;
+    let seatType: AdminSeat['seat_type'] = 'standard';
+    let modifier = 0;
+
+    if (options.coupleLastRow && isLast) {
+      seatType = 'couple';
+      modifier = options.coupleModifier;
+    } else if (isVip) {
+      seatType = 'vip';
+      modifier = options.vipModifier;
+    }
+
+    for (let seatNumber = 1; seatNumber <= hall.columns_count; seatNumber++) {
+      generated.push({
+        id: `draft-${hall.id}-${rowLabel}-${seatNumber}`,
+        hall_id: hall.id,
+        row_label: rowLabel,
+        seat_number: seatNumber,
+        seat_type: seatType,
+        price_modifier: modifier,
+        status: 'active',
+      });
+    }
+  }
+
+  return generated;
+};
+
 export const AdminCinemasPage: React.FC = () => {
   const queryClient = useQueryClient();
 
@@ -49,10 +106,16 @@ export const AdminCinemasPage: React.FC = () => {
 
   // Hall modal
   const [hallModal, setHallModal] = useState(false);
+  const [editingHall, setEditingHall] = useState<AdminHall | null>(null);
   const [hallName, setHallName] = useState('');
   const [hallType, setHallType] = useState('Standard 2D');
   const [hallRows, setHallRows] = useState('6');
   const [hallCols, setHallCols] = useState('8');
+
+  // Seat layout editor
+  const [layoutEditing, setLayoutEditing] = useState(false);
+  const [layoutDraft, setLayoutDraft] = useState<AdminSeat[]>([]);
+  const [showAutoGenerateOptions, setShowAutoGenerateOptions] = useState(false);
 
   // Bulk generator config (when hall has 0 seats)
   const [vipFromRow, setVipFromRow] = useState('D');
@@ -91,15 +154,24 @@ export const AdminCinemasPage: React.FC = () => {
 
   const seatRows = useMemo(() => {
     const grouped = new Map<string, AdminSeat[]>();
-    seats.forEach((s) => {
-      if (!grouped.has(s.row_label)) grouped.set(s.row_label, []);
-      grouped.get(s.row_label)!.push(s);
-    });
+    const visibleRows = activeHall
+      ? new Set(Array.from({ length: activeHall.rows_count }, (_, index) => getRowLabel(index)))
+      : null;
+    seats
+      .filter(
+        (seat) =>
+          !activeHall ||
+          (visibleRows?.has(seat.row_label) === true && seat.seat_number <= activeHall.columns_count)
+      )
+      .forEach((s) => {
+        if (!grouped.has(s.row_label)) grouped.set(s.row_label, []);
+        grouped.get(s.row_label)!.push(s);
+      });
     return Array.from(grouped.entries()).map(([row, rowSeats]) => ({
       row,
       seats: rowSeats.sort((a, b) => a.seat_number - b.seat_number),
     }));
-  }, [seats]);
+  }, [activeHall, seats]);
 
   const cinemaMutation = useMutation({
     mutationFn: async () => {
@@ -125,22 +197,47 @@ export const AdminCinemasPage: React.FC = () => {
 
   const hallMutation = useMutation({
     mutationFn: async () => {
+      if (!hallName.trim() || !hallType.trim()) {
+        throw new Error('Tên phòng và loại phòng không được để trống.');
+      }
+      const rows = Number(hallRows);
+      const columns = Number(hallCols);
+      if (!Number.isInteger(rows) || rows < 1 || rows > 26) {
+        throw new Error('Số hàng phải từ 1 đến 26.');
+      }
+      if (!Number.isInteger(columns) || columns < 1 || columns > 40) {
+        throw new Error('Số cột phải từ 1 đến 40.');
+      }
+      if (editingHall) {
+        return updateAdminHall(editingHall.id, {
+          name: hallName.trim(),
+          hall_type: hallType.trim(),
+          rows_count: rows,
+          columns_count: columns,
+        });
+      }
       if (!activeCinema) throw new Error('Chưa chọn cụm rạp.');
       return createAdminHall({
         cinema_id: activeCinema.id,
         name: hallName.trim(),
         hall_type: hallType.trim() || 'Standard 2D',
-        rows_count: Number(hallRows) || 6,
-        columns_count: Number(hallCols) || 8,
+        rows_count: rows,
+        columns_count: columns,
       });
     },
     onSuccess: (created) => {
       queryClient.invalidateQueries({ queryKey: ['admin-cinemas'] });
-      setSelectedHallId(created.id);
+      queryClient.invalidateQueries({ queryKey: ['admin-hall-seats', created.id] });
+      if (!editingHall) setSelectedHallId(created.id);
       setHallModal(false);
+      setEditingHall(null);
+      setLayoutEditing(false);
+      setLayoutDraft([]);
+      setShowAutoGenerateOptions(false);
+      setSelectedSeat(null);
       setActionError(null);
     },
-    onError: (err: any) => setActionError(err?.response?.data?.detail || err?.message || 'Lỗi tạo phòng.'),
+    onError: (err: any) => setActionError(err?.response?.data?.detail || err?.message || 'Lỗi lưu phòng.'),
   });
 
   const hallStatusMutation = useMutation({
@@ -157,37 +254,17 @@ export const AdminCinemasPage: React.FC = () => {
   const bulkSeatMutation = useMutation({
     mutationFn: async () => {
       if (!activeHall) return;
-      const generated: Array<{
-        row_label: string;
-        seat_number: number;
-        seat_type: AdminSeat['seat_type'];
-        price_modifier: number;
-      }> = [];
-      const totalRows = Math.min(26, activeHall.rows_count);
-      for (let r = 0; r < totalRows; r++) {
-        const rowLabel = String.fromCharCode(65 + r);
-        const isLast = r === totalRows - 1;
-        const isVip = rowLabel >= (vipFromRow || 'Z');
-
-        let seatType: AdminSeat['seat_type'] = 'standard';
-        let modifier = 0;
-        if (coupleLastRow && isLast) {
-          seatType = 'couple';
-          modifier = Number(coupleModifier) || 0;
-        } else if (isVip) {
-          seatType = 'vip';
-          modifier = Number(vipModifier) || 0;
-        }
-
-        for (let c = 1; c <= activeHall.columns_count; c++) {
-          generated.push({
-            row_label: rowLabel,
-            seat_number: c,
-            seat_type: seatType,
-            price_modifier: modifier,
-          });
-        }
-      }
+      const generated = generateSeatLayout(activeHall, {
+        vipFromRow,
+        vipModifier: Number(vipModifier) || 0,
+        coupleLastRow,
+        coupleModifier: Number(coupleModifier) || 0,
+      }).map(({ row_label, seat_number, seat_type, price_modifier }) => ({
+        row_label,
+        seat_number,
+        seat_type,
+        price_modifier,
+      }));
       return createAdminHallSeatLayout(activeHall.id, generated);
     },
     onSuccess: () => {
@@ -196,6 +273,33 @@ export const AdminCinemasPage: React.FC = () => {
     },
     onError: (err: any) =>
       setActionError(err?.response?.data?.detail || 'Không thể khởi tạo sơ đồ ghế.'),
+  });
+
+  const layoutMutation = useMutation({
+    mutationFn: async () => {
+      if (!activeHall) throw new Error('Chưa chọn phòng chiếu.');
+      const updatedSeats = layoutDraft
+        .filter((seat) => seat.status === 'active')
+        .map((seat) => ({
+          row_label: seat.row_label,
+          seat_number: seat.seat_number,
+          seat_type: seat.seat_type,
+          price_modifier: seat.price_modifier,
+        }));
+      return createAdminHallSeatLayout(activeHall.id, updatedSeats, {
+        rows_count: activeHall.rows_count,
+        columns_count: activeHall.columns_count,
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-hall-seats', activeHall?.id] });
+      queryClient.invalidateQueries({ queryKey: ['admin-cinemas'] });
+      setLayoutEditing(false);
+      setSelectedSeat(null);
+      setActionError(null);
+    },
+    onError: (err: any) =>
+      setActionError(err?.response?.data?.detail || 'Không thể cập nhật sơ đồ ghế.'),
   });
 
   const seatUpdateMutation = useMutation({
@@ -277,6 +381,8 @@ export const AdminCinemasPage: React.FC = () => {
                         setSelectedCinemaId(c.id);
                         setSelectedHallId(c.halls[0]?.id || null);
                         setSelectedSeat(null);
+                        setLayoutEditing(false);
+                        setLayoutDraft([]);
                       }}
                       className={`cursor-pointer rounded-xl border p-3.5 transition ${
                         selected
@@ -333,11 +439,15 @@ export const AdminCinemasPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
+                      setEditingHall(null);
+                      setLayoutEditing(false);
+                      setLayoutDraft([]);
                       setHallName('');
                       setHallType('Standard 2D');
                       setHallRows('6');
                       setHallCols('8');
                       setHallModal(true);
+                      setActionError(null);
                     }}
                     className="inline-flex items-center gap-1 rounded-btn bg-cinema-cardElevated border border-cinema-border px-2.5 py-1.5 text-xs font-bold text-white hover:border-brand"
                   >
@@ -358,8 +468,10 @@ export const AdminCinemasPage: React.FC = () => {
                           onClick={() => {
                             setSelectedHallId(h.id);
                             setSelectedSeat(null);
+                            setLayoutEditing(false);
+                            setLayoutDraft([]);
                           }}
-                          className={`cursor-pointer rounded-xl border p-3 flex items-center justify-between gap-2 transition ${
+                          className={`relative min-h-20 cursor-pointer rounded-xl border p-3 pr-20 transition ${
                             isSel
                               ? 'border-accent-gold bg-accent-gold/10'
                               : 'border-cinema-border bg-cinema-dark/60 hover:border-cinema-muted/50'
@@ -377,12 +489,32 @@ export const AdminCinemasPage: React.FC = () => {
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
+                              setSelectedHallId(h.id);
+                              setLayoutEditing(false);
+                              setLayoutDraft([]);
+                              setEditingHall(h);
+                              setHallName(h.name);
+                              setHallType(h.hall_type);
+                              setHallRows(String(h.rows_count));
+                              setHallCols(String(h.columns_count));
+                              setHallModal(true);
+                              setActionError(null);
+                            }}
+                            className="absolute right-3 top-3 rounded-lg border border-cinema-border p-1.5 text-cinema-muted hover:text-white"
+                            aria-label={`Sửa thông tin ${h.name}`}
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
                               hallStatusMutation.mutate({
                                 id: h.id,
                                 status: h.status === 'active' ? 'inactive' : 'active',
                               });
                             }}
-                            className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                            className={`absolute bottom-3 right-3 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
                               h.status === 'active'
                                 ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
                                 : 'border-slate-500/40 bg-slate-500/15 text-slate-300'
@@ -408,14 +540,56 @@ export const AdminCinemasPage: React.FC = () => {
                   Sơ đồ ghế {activeHall ? `— ${activeHall.name}` : ''}
                 </h2>
                 <p className="text-xs text-cinema-muted mt-0.5">
-                  Nhấn vào từng ghế để chỉnh loại ghế (Standard / VIP / Couple / Accessible), phụ thu và trạng thái bảo trì.
+                  Chỉnh vị trí ghế trong sơ đồ hoặc nhấn ghế để thay đổi loại, phụ thu và trạng thái.
                 </p>
               </div>
-              <div className="flex flex-wrap gap-2 text-[11px]">
-                <span className="rounded border px-2 py-0.5 border-slate-500/60 bg-slate-800/80 text-slate-200">Standard</span>
-                <span className="rounded border px-2 py-0.5 border-amber-500/70 bg-amber-500/20 text-amber-200">VIP</span>
-                <span className="rounded border px-2 py-0.5 border-pink-500/70 bg-pink-500/20 text-pink-200">Couple</span>
-                <span className="rounded border px-2 py-0.5 border-sky-500/70 bg-sky-500/20 text-sky-200">Accessible</span>
+              <div className="flex flex-wrap items-center gap-2">
+                {seats.length > 0 && !isSeatsLoading && (
+                  layoutEditing ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLayoutEditing(false);
+                          setShowAutoGenerateOptions(false);
+                        }}
+                        className="rounded-btn border border-cinema-border px-3 py-1.5 text-xs font-bold text-cinema-muted"
+                      >
+                        Hủy chỉnh sửa
+                      </button>
+                      <button
+                        type="button"
+                        disabled={layoutMutation.isPending}
+                        onClick={() => layoutMutation.mutate()}
+                        className="inline-flex items-center gap-1.5 rounded-btn bg-brand px-3 py-1.5 text-xs font-bold text-white"
+                      >
+                        {layoutMutation.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                        Lưu sơ đồ
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLayoutDraft(seats.map((seat) => ({ ...seat })));
+                        setLayoutEditing(true);
+                        setShowAutoGenerateOptions(false);
+                        setSelectedSeat(null);
+                        setActionError(null);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-btn border border-cinema-border bg-cinema-cardElevated px-3 py-1.5 text-xs font-bold text-white hover:border-brand"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      Chỉnh sửa sơ đồ
+                    </button>
+                  )
+                )}
+                <div className="flex flex-wrap gap-2 text-[11px]">
+                  <span className="rounded border px-2 py-0.5 border-slate-500/60 bg-slate-800/80 text-slate-200">Standard</span>
+                  <span className="rounded border px-2 py-0.5 border-amber-500/70 bg-amber-500/20 text-amber-200">VIP</span>
+                  <span className="rounded border px-2 py-0.5 border-pink-500/70 bg-pink-500/20 text-pink-200">Couple</span>
+                  <span className="rounded border px-2 py-0.5 border-sky-500/70 bg-sky-500/20 text-sky-200">Accessible</span>
+                </div>
               </div>
             </div>
 
@@ -484,6 +658,157 @@ export const AdminCinemasPage: React.FC = () => {
                   {bulkSeatMutation.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                   Tạo sơ đồ {activeHall.rows_count * activeHall.columns_count} ghế
                 </button>
+              </div>
+            ) : layoutEditing ? (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs text-cinema-muted">
+                    Nhấn vào một ô để thêm hoặc bỏ ghế. Ghế đang có vé/giữ chỗ không thể bị thay đổi.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setShowAutoGenerateOptions((visible) => !visible)}
+                    className="inline-flex items-center gap-1.5 rounded-btn border border-cinema-border bg-cinema-cardElevated px-3 py-1.5 text-xs font-bold text-white hover:border-brand"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    Tạo lại tự động
+                  </button>
+                </div>
+                {showAutoGenerateOptions && (
+                  <div className="rounded-xl border border-cinema-border bg-cinema-dark/60 p-4 space-y-3">
+                    <p className="text-xs text-cinema-muted">
+                      Tạo bản nháp mới theo kích thước phòng. Sơ đồ hiện tại chỉ bị thay thế sau khi bạn lưu.
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                      <div>
+                        <label className="mb-1 block text-cinema-muted">Ghế VIP bắt đầu từ hàng</label>
+                        <input
+                          type="text"
+                          maxLength={2}
+                          value={vipFromRow}
+                          onChange={(e) => setVipFromRow(e.target.value.toUpperCase())}
+                          className="w-full rounded-lg border border-cinema-border bg-cinema-surface px-3 py-2 text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-cinema-muted">Phụ thu VIP (VNĐ)</label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={vipModifier}
+                          onChange={(e) => setVipModifier(e.target.value)}
+                          className="w-full rounded-lg border border-cinema-border bg-cinema-surface px-3 py-2 text-white"
+                        />
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <input
+                          id="regenerate-couple-last-row"
+                          type="checkbox"
+                          checked={coupleLastRow}
+                          onChange={(e) => setCoupleLastRow(e.target.checked)}
+                        />
+                        <label htmlFor="regenerate-couple-last-row" className="text-cinema-text">
+                          Hàng cuối là ghế Couple
+                        </label>
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-cinema-muted">Phụ thu Couple (VNĐ)</label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={coupleModifier}
+                          onChange={(e) => setCoupleModifier(e.target.value)}
+                          className="w-full rounded-lg border border-cinema-border bg-cinema-surface px-3 py-2 text-white"
+                        />
+                      </div>
+                    </div>
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!activeHall) return;
+                          setLayoutDraft(
+                            generateSeatLayout(activeHall, {
+                              vipFromRow,
+                              vipModifier: Number(vipModifier) || 0,
+                              coupleLastRow,
+                              coupleModifier: Number(coupleModifier) || 0,
+                            })
+                          );
+                          setShowAutoGenerateOptions(false);
+                          setActionError(null);
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-btn bg-brand px-3 py-1.5 text-xs font-bold text-white hover:bg-brand/90"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        Tạo bản nháp
+                      </button>
+                    </div>
+                  </div>
+                )}
+                <div className="rounded-lg bg-cinema-dark/80 py-1.5 text-center text-[11px] font-bold uppercase tracking-[0.25em] text-cinema-subtle border border-cinema-border/60">
+                  Màn hình (Screen)
+                </div>
+                <div className="space-y-2 overflow-x-auto pb-2">
+                  {Array.from({ length: activeHall.rows_count }, (_, rowIndex) => {
+                    const row = getRowLabel(rowIndex);
+                    return (
+                      <div key={row} className="flex items-center gap-1.5">
+                        <span className="w-6 text-xs font-bold text-cinema-muted">{row}</span>
+                        <div className="flex gap-1.5">
+                          {Array.from({ length: activeHall.columns_count }, (_, columnIndex) => {
+                            const seatNumber = columnIndex + 1;
+                            const seat = layoutDraft.find(
+                              (item) => item.row_label === row && item.seat_number === seatNumber
+                            );
+                            const isActive = seat?.status === 'active';
+                            return (
+                              <button
+                                key={seatNumber}
+                                type="button"
+                                onClick={() => {
+                                  setLayoutDraft((current) => {
+                                    const index = current.findIndex(
+                                      (item) => item.row_label === row && item.seat_number === seatNumber
+                                    );
+                                    if (index >= 0) {
+                                      return current.map((item, itemIndex) =>
+                                        itemIndex === index
+                                          ? { ...item, status: item.status === 'active' ? 'inactive' : 'active' }
+                                          : item
+                                      );
+                                    }
+                                    return [
+                                      ...current,
+                                      {
+                                        id: `new-${row}-${seatNumber}`,
+                                        hall_id: activeHall.id,
+                                        row_label: row,
+                                        seat_number: seatNumber,
+                                        seat_type: 'standard',
+                                        price_modifier: 0,
+                                        status: 'active',
+                                      },
+                                    ];
+                                  });
+                                }}
+                                className={`h-8 w-8 rounded-lg border text-[11px] font-bold transition ${
+                                  isActive
+                                    ? SEAT_TYPE_BADGE[seat.seat_type]
+                                    : 'border-cinema-border bg-cinema-dark/60 text-cinema-subtle opacity-60'
+                                }`}
+                                aria-label={`${isActive ? 'Bỏ ghế' : 'Thêm ghế'} ${row}${seatNumber}`}
+                                aria-pressed={isActive}
+                              >
+                                {seatNumber}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             ) : (
               <div className="space-y-5">
@@ -653,7 +978,9 @@ export const AdminCinemasPage: React.FC = () => {
       {hallModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
           <div className="w-full max-w-md rounded-2xl border border-cinema-border bg-cinema-surface p-6 space-y-4 shadow-2xl">
-            <h3 className="text-lg font-extrabold text-white">Thêm phòng chiếu mới</h3>
+            <h3 className="text-lg font-extrabold text-white">
+              {editingHall ? 'Chỉnh sửa phòng chiếu' : 'Thêm phòng chiếu mới'}
+            </h3>
             <div className="space-y-3 text-sm">
               <div>
                 <label className="block text-xs font-semibold text-cinema-muted mb-1">Tên phòng *</label>
@@ -713,7 +1040,7 @@ export const AdminCinemasPage: React.FC = () => {
                 onClick={() => hallMutation.mutate()}
                 className="rounded-btn bg-brand px-4 py-2 text-xs font-bold text-white"
               >
-                Tạo phòng
+                {editingHall ? 'Lưu thay đổi' : 'Tạo phòng'}
               </button>
             </div>
           </div>
