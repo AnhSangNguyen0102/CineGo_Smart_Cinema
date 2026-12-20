@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import AxiosMockAdapter from 'axios-mock-adapter';
 import AuthInitializer from './AuthInitializer';
 import { useAuthStore } from '../../store/authStore';
+import { useBookingStore } from '../../store/bookingStore';
 import * as authApi from '../../api/auth';
 import apiClient from '../../api/client';
 import {
@@ -73,6 +74,7 @@ describe('AuthInitializer & session synchronization', () => {
 
   afterEach(() => {
     useAuthStore.getState().logout();
+    useBookingStore.getState().reset();
     window.localStorage.clear();
     cleanup();
   });
@@ -364,5 +366,89 @@ describe('AuthInitializer & session synchronization', () => {
     } finally {
       mock.restore();
     }
+  });
+
+  it('captures Authorization synchronously at request invocation so switching to account B before microtasks flush cannot swap the token', async () => {
+    const mock = new AxiosMockAdapter(apiClient);
+    try {
+      useAuthStore.getState().login({
+        access_token: 'token-a',
+        token_type: 'bearer',
+        expires_in: 1800,
+        user: userA,
+      });
+
+      let capturedAuthHeader: unknown;
+      mock.onPatch('/auth/me').reply((config) => {
+        capturedAuthHeader = config.headers?.Authorization;
+        return [200, userA];
+      });
+
+      // Invoke request under account A, then synchronously switch store to account B
+      // BEFORE any microtask runs. Synchronous request interceptor must bind token-a.
+      const pendingRequest = apiClient.patch('/auth/me', { full_name: 'Customer A Edited' });
+      useAuthStore.getState().login({
+        access_token: 'token-b',
+        token_type: 'bearer',
+        expires_in: 1800,
+        user: userB,
+      });
+
+      await pendingRequest;
+      expect(capturedAuthHeader).toBe('Bearer token-a');
+    } finally {
+      mock.restore();
+    }
+  });
+
+  it('resets bookingStore when switching from one authenticated user to another, while preserving guest showtime selection on login', async () => {
+    const sampleShowtime = {
+      id: 'st-1',
+      movieTitle: 'Inception',
+      cinemaName: 'CineGo',
+      hallName: 'Hall 1',
+      startAt: '2026-11-25T19:00:00Z',
+    };
+
+    // 1. Guest picks a showtime, then logs in as userA -> showtime is preserved
+    useBookingStore.getState().setShowtime(sampleShowtime);
+    vi.mocked(authApi.me).mockResolvedValue(userA);
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AuthInitializer>
+          <div>App</div>
+        </AuthInitializer>
+      </QueryClientProvider>
+    );
+
+    await act(async () => {
+      useAuthStore.getState().login({
+        access_token: 'token-a',
+        token_type: 'bearer',
+        expires_in: 1800,
+        user: userA,
+      });
+    });
+    expect(useBookingStore.getState().showtime?.id).toBe('st-1');
+
+    // 2. UserA holds seats and creates an order, then cross-tab adopts userB -> bookingStore resets
+    useBookingStore.getState().setHolds(['hold-a'], '2026-11-25T19:05:00Z');
+    useBookingStore.getState().setOrderId('ord-a');
+    const serializedB = serializeSession('token-b', userB);
+    window.localStorage.setItem('cinego_token', serializedB);
+
+    await act(async () => {
+      window.dispatchEvent(
+        new StorageEvent('storage', { key: 'cinego_token', newValue: serializedB })
+      );
+    });
+
+    await waitFor(() => {
+      expect(useAuthStore.getState().user?.id).toBe(userB.id);
+    });
+    expect(useBookingStore.getState().showtime).toBeNull();
+    expect(useBookingStore.getState().holdIds).toEqual([]);
+    expect(useBookingStore.getState().orderId).toBeNull();
   });
 });

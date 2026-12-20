@@ -147,7 +147,10 @@ describe('ProfilePage cross-tab session safety', () => {
     fireEvent.click(screen.getByRole('button', { name: /Lưu thay đổi/i }));
 
     await waitFor(() => {
-      expect(authApi.updateProfile).toHaveBeenCalledTimes(1);
+      expect(authApi.updateProfile).toHaveBeenCalledWith(
+        { full_name: 'Customer A Updated', phone: '0901111111' },
+        'token-a'
+      );
     });
 
     // Tab adopts customer B while customer A's PATCH /auth/me is still in flight
@@ -197,7 +200,16 @@ describe('ProfilePage cross-tab session safety', () => {
     fireEvent.click(screen.getByRole('button', { name: /Lưu thay đổi/i }));
 
     await waitFor(() => {
-      expect(authApi.updateProfile).toHaveBeenCalledTimes(1);
+      expect(authApi.updateProfile).toHaveBeenCalledWith(
+        {
+          full_name: 'Customer A',
+          phone: '0901111111',
+          current_password: 'OldSecret123',
+          new_password: 'NewSecret123',
+          new_password_confirmation: 'NewSecret123',
+        },
+        'token-a'
+      );
     });
 
     // Another tab switches session to customer B before the storage event even arrives

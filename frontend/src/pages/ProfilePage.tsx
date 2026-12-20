@@ -161,6 +161,11 @@ export const ProfilePage: React.FC = () => {
       return;
     }
 
+    if (readStoredAccessToken() !== initiatingToken) {
+      void useAuthStore.persist?.rehydrate?.();
+      return;
+    }
+
     const requestId = ++saveRequestIdRef.current;
     const isStillInitiatingSession = () => {
       const current = useAuthStore.getState();
@@ -183,7 +188,7 @@ export const ProfilePage: React.FC = () => {
         payload.new_password_confirmation = confirmPassword;
       }
 
-      const updated = await updateProfile(payload);
+      const updated = await updateProfile(payload, initiatingToken);
       if (!isStillInitiatingSession() || updated.id !== initiatingUserId) {
         // Another tab signed into a different account or logged out while the save was in flight.
         if (readStoredAccessToken() !== initiatingToken) {

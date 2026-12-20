@@ -1,8 +1,22 @@
 import React, { useEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { readStoredAccessToken, useAuthStore } from '../../store/authStore';
+import { useBookingStore } from '../../store/bookingStore';
 import { me } from '../../api/auth';
 import { clearCustomerQueryCache } from '../../utils/customerCache';
+
+function resetBookingStateIfPresent(): void {
+  const booking = useBookingStore.getState();
+  if (
+    booking.showtime !== null ||
+    booking.selectedSeats.length > 0 ||
+    booking.holdIds.length > 0 ||
+    booking.expiresAt !== null ||
+    booking.orderId !== null
+  ) {
+    booking.reset();
+  }
+}
 
 export const AuthInitializer: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const queryClient = useQueryClient();
@@ -11,10 +25,14 @@ export const AuthInitializer: React.FC<{ children: React.ReactNode }> = ({ child
   const prevUserIdRef = useRef<string | null>(userId);
   const prevTokenRef = useRef<string | null>(access_token);
 
-  // Evict all customer-private React Query cache entries whenever the active account
-  // logs out, expires, or switches to another user in the same browser.
+  // Evict all customer-private React Query cache entries (and any prior user's
+  // booking holds/order state) whenever the active account logs out, expires,
+  // or switches to another user in the same browser.
   useEffect(() => {
     if (prevUserIdRef.current !== userId || prevTokenRef.current !== access_token) {
+      if (prevUserIdRef.current !== null && prevUserIdRef.current !== userId) {
+        resetBookingStateIfPresent();
+      }
       clearCustomerQueryCache(queryClient, userId);
       prevUserIdRef.current = userId;
       prevTokenRef.current = access_token;
@@ -41,6 +59,9 @@ export const AuthInitializer: React.FC<{ children: React.ReactNode }> = ({ child
         const nextUserId = nextState.user?.id ?? null;
         const nextToken = nextState.access_token;
         if (prevUserId !== nextUserId || prevToken !== nextToken) {
+          if (prevUserId !== null && prevUserId !== nextUserId) {
+            resetBookingStateIfPresent();
+          }
           clearCustomerQueryCache(queryClient, nextUserId);
           prevUserIdRef.current = nextUserId;
           prevTokenRef.current = nextToken;
@@ -72,6 +93,7 @@ export const AuthInitializer: React.FC<{ children: React.ReactNode }> = ({ child
         void useAuthStore.persist?.rehydrate?.();
         return;
       }
+      resetBookingStateIfPresent();
       clearCustomerQueryCache(queryClient);
       logout();
       return;
@@ -102,6 +124,7 @@ export const AuthInitializer: React.FC<{ children: React.ReactNode }> = ({ child
           return;
         }
         console.warn('Session revalidation failed, logging out:', error);
+        resetBookingStateIfPresent();
         clearCustomerQueryCache(queryClient);
         logout();
       });

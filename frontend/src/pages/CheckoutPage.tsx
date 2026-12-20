@@ -28,6 +28,7 @@ import ErrorState from '../components/ui/ErrorState';
 import { FOOD_CATEGORY_TABS, PAYMENT_OPTIONS } from '../components/booking/paymentMethods';
 import { summarizeSeats } from '../components/booking/seatTypes';
 import { getFoodImage } from '../components/booking/foodImages';
+import { readStoredAccessToken, useAuthStore } from '../store/authStore';
 import { useBookingStore } from '../store/bookingStore';
 import { releaseHold } from '../api/booking';
 import {
@@ -54,6 +55,7 @@ function generateIdempotencyKey(): string {
 export const CheckoutPage: React.FC = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const userId = useAuthStore((s) => s.user?.id ?? null);
   const { showtime, selectedSeats, holdIds, expiresAt, orderId, setOrderId, reset } =
     useBookingStore();
 
@@ -153,6 +155,7 @@ export const CheckoutPage: React.FC = () => {
   const leavingRef = useRef(false);
   const mountedRef = useRef(true);
   const localOrderIdRef = useRef<string | null>(null);
+  const prevUserIdRef = useRef<string | null>(userId);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -160,6 +163,16 @@ export const CheckoutPage: React.FC = () => {
       mountedRef.current = false;
     };
   }, []);
+
+  // Clear local order state if the active account changes while CheckoutPage is mounted.
+  useEffect(() => {
+    if (prevUserIdRef.current === userId) return;
+    prevUserIdRef.current = userId;
+    localOrderIdRef.current = null;
+    setConfirmedOrder(null);
+    setCreateOrderError(null);
+    setPaymentError(null);
+  }, [userId]);
 
   const hasStoredPendingOrder = Boolean(
     hasHydrated && orderId && !confirmedOrder && localOrderIdRef.current !== orderId
@@ -316,6 +329,14 @@ export const CheckoutPage: React.FC = () => {
       return null;
     }
 
+    const initialAuth = useAuthStore.getState();
+    const capturedUserId = initialAuth.user?.id ?? null;
+    const capturedToken = initialAuth.access_token;
+    if (capturedToken && readStoredAccessToken() !== capturedToken) {
+      void useAuthStore.persist?.rehydrate?.();
+      return null;
+    }
+
     setIsCreatingOrder(true);
     setCreateOrderError(null);
 
@@ -323,6 +344,20 @@ export const CheckoutPage: React.FC = () => {
     const capturedExpiresAt = initialBooking.expiresAt;
     const capturedHoldIds = [...initialBooking.holdIds];
     const capturedSeatIds = initialBooking.selectedSeats.map((s) => s.id);
+
+    const isSameSession = () => {
+      const currentAuth = useAuthStore.getState();
+      if (
+        (currentAuth.user?.id ?? null) !== capturedUserId ||
+        currentAuth.access_token !== capturedToken
+      ) {
+        return false;
+      }
+      if (capturedToken && readStoredAccessToken() !== capturedToken) {
+        return false;
+      }
+      return true;
+    };
 
     const isSameBooking = () => {
       const current = useBookingStore.getState();
@@ -343,6 +378,12 @@ export const CheckoutPage: React.FC = () => {
         food_items: chosenFood.map(({ item, qty }) => ({ food_item_id: item.id, quantity: qty })),
         voucher_code: appliedVoucher?.code,
       });
+      if (!isSameSession()) {
+        if (capturedToken && readStoredAccessToken() !== capturedToken) {
+          void useAuthStore.persist?.rehydrate?.();
+        }
+        return null;
+      }
       void queryClient.invalidateQueries({ queryKey: ['my-orders'] });
       if (!isSameBooking()) {
         return null;
@@ -359,6 +400,12 @@ export const CheckoutPage: React.FC = () => {
       idempotencyKeyRef.current = generateIdempotencyKey();
       return order;
     } catch (err: any) {
+      if (!isSameSession()) {
+        if (capturedToken && readStoredAccessToken() !== capturedToken) {
+          void useAuthStore.persist?.rehydrate?.();
+        }
+        return null;
+      }
       if (!mountedRef.current || !isSameBooking()) {
         return null;
       }
@@ -394,6 +441,28 @@ export const CheckoutPage: React.FC = () => {
 
   // Step B: pay the order (POST /orders/:id/payments)
   const payStep = async (order: OrderResponse) => {
+    const initialAuth = useAuthStore.getState();
+    const capturedUserId = initialAuth.user?.id ?? null;
+    const capturedToken = initialAuth.access_token;
+    if (capturedToken && readStoredAccessToken() !== capturedToken) {
+      void useAuthStore.persist?.rehydrate?.();
+      return;
+    }
+
+    const isSameSession = () => {
+      const currentAuth = useAuthStore.getState();
+      if (
+        (currentAuth.user?.id ?? null) !== capturedUserId ||
+        currentAuth.access_token !== capturedToken
+      ) {
+        return false;
+      }
+      if (capturedToken && readStoredAccessToken() !== capturedToken) {
+        return false;
+      }
+      return true;
+    };
+
     setIsPaying(true);
     setPaymentError(null);
 
@@ -409,6 +478,13 @@ export const CheckoutPage: React.FC = () => {
         payment_method: option.method,
         simulated_result: simulateFailure ? 'failed' : 'succeeded',
       });
+
+      if (!isSameSession()) {
+        if (capturedToken && readStoredAccessToken() !== capturedToken) {
+          void useAuthStore.persist?.rehydrate?.();
+        }
+        return;
+      }
 
       if (res.status === 'succeeded') {
         void queryClient.invalidateQueries({ queryKey: ['my-orders'] });
@@ -429,6 +505,12 @@ export const CheckoutPage: React.FC = () => {
         );
       }
     } catch (err: any) {
+      if (!isSameSession()) {
+        if (capturedToken && readStoredAccessToken() !== capturedToken) {
+          void useAuthStore.persist?.rehydrate?.();
+        }
+        return;
+      }
       if (err?.response) {
         // Server replied with an error: prepare a new idempotency key for the next attempt
         idempotencyKeyRef.current = generateIdempotencyKey();
@@ -440,7 +522,9 @@ export const CheckoutPage: React.FC = () => {
         setPaymentError('Lỗi kết nối mạng khi thanh toán. Bấm "Xác nhận thanh toán" để gửi lại.');
       }
     } finally {
-      setIsPaying(false);
+      if (mountedRef.current) {
+        setIsPaying(false);
+      }
     }
   };
 

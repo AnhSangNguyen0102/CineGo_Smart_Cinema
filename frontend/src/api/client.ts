@@ -24,8 +24,8 @@ function extractBearerToken(headers: unknown): string | null {
   return null;
 }
 
-// Attach Bearer token from this tab's active auth store so requests stay bound
-// to the same session identity as React Query keys.
+// Attach Bearer token synchronously from this tab's active auth store so requests
+// cannot pick up a newer session's token between invocation and dispatch.
 apiClient.interceptors.request.use(
   (config) => {
     if (!extractBearerToken(config.headers)) {
@@ -36,7 +36,8 @@ apiClient.interceptors.request.use(
     }
     return config;
   },
-  (error) => Promise.reject(error)
+  (error) => Promise.reject(error),
+  { synchronous: true }
 );
 
 // Response interceptor to normalize FastAPI error responses

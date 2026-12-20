@@ -5,6 +5,7 @@ import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/re
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import CheckoutPage from './CheckoutPage';
+import { useAuthStore } from '../store/authStore';
 import { useBookingStore } from '../store/bookingStore';
 import * as ordersApi from '../api/orders';
 
@@ -81,12 +82,16 @@ describe('CheckoutPage', () => {
 
   beforeEach(() => {
     queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    useAuthStore.getState().logout();
     useBookingStore.getState().reset();
+    window.localStorage.clear();
     window.sessionStorage.clear();
     vi.clearAllMocks();
   });
 
   afterEach(() => {
+    useAuthStore.getState().logout();
+    window.localStorage.clear();
     cleanup();
   });
 
@@ -376,6 +381,64 @@ describe('CheckoutPage', () => {
     renderPage();
     expect(await screen.findByText('Order Detail Page')).toBeDefined();
     expect(ordersApi.createOrder).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores a late createOrder completion from account A if the active session switched to account B', async () => {
+    let resolveOrderA!: (order: typeof pendingOrder) => void;
+    (ordersApi.listFood as any).mockResolvedValue([]);
+    (ordersApi.createOrder as any).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveOrderA = resolve;
+        })
+    );
+
+    const userA = {
+      id: 'user-a',
+      full_name: 'Customer A',
+      email: 'a@example.com',
+      phone: null,
+      role: 'customer' as const,
+      status: 'active',
+      created_at: '2026-11-01T00:00:00Z',
+    };
+    const userB = {
+      id: 'user-b',
+      full_name: 'Customer B',
+      email: 'b@example.com',
+      phone: null,
+      role: 'customer' as const,
+      status: 'active',
+      created_at: '2026-11-02T00:00:00Z',
+    };
+
+    useAuthStore.getState().login({
+      access_token: 'token-a',
+      token_type: 'bearer',
+      expires_in: 1800,
+      user: userA,
+    });
+    seedBooking();
+    renderPage();
+
+    fireEvent.click(confirmButton());
+    await waitFor(() => expect(ordersApi.createOrder).toHaveBeenCalledTimes(1));
+
+    // Session transitions to account B while booking fields still exist in store
+    useAuthStore.getState().login({
+      access_token: 'token-b',
+      token_type: 'bearer',
+      expires_in: 1800,
+      user: userB,
+    });
+
+    resolveOrderA(pendingOrder);
+    await waitFor(() => {
+      expect(ordersApi.payOrder).not.toHaveBeenCalled();
+    });
+
+    expect(useBookingStore.getState().orderId).toBeNull();
+    expect(screen.queryByText(/CG12345678/)).toBeNull();
   });
 });
 
