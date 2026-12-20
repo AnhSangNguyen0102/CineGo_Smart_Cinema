@@ -17,9 +17,14 @@ export const LoginPage: React.FC = () => {
   const queryClient = useQueryClient();
   const [searchParams] = useSearchParams();
   const storeLogin = useAuthStore((state) => state.login);
-  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  const isAuthenticated = useAuthStore(
+    (state) => state.isAuthenticated && !state.isTokenExpired()
+  );
   const currentUser = useAuthStore((state) => state.user);
   const user = useAuthStore((state) => state.user);
+  const sessionExpired = useAuthStore(
+    (state) => state.sessionExpired || (state.isAuthenticated && state.isTokenExpired())
+  );
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -132,6 +137,16 @@ export const LoginPage: React.FC = () => {
               Đăng nhập để quản lý đơn đặt và vé xem phim của bạn.
             </p>
           </div>
+
+          {/* Session expired notice (token timed out or was rejected by the server) */}
+          {sessionExpired && (
+            <div
+              role="status"
+              className="mb-5 p-3.5 rounded-btn bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs sm:text-sm"
+            >
+              Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại để tiếp tục.
+            </div>
+          )}
 
           {/* Registration success notice if arrived from register */}
           {searchParams.get('registered') === '1' && (

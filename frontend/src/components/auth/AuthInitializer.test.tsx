@@ -359,12 +359,124 @@ describe('AuthInitializer & session synchronization', () => {
 
       // Request used this tab's bound token-a (not out-of-sync token-b from localStorage)
       expect(capturedAuthHeader).toBe('Bearer token-a');
-      // 401 saw newer token-b in localStorage and adopted it instead of calling logout()
+      // 401 saw newer token-b in localStorage and adopted it instead of calling expireSession()
       expect(window.localStorage.getItem('cinego_token')).toBe(serializedB);
       expect(useAuthStore.getState().access_token).toBe('token-b');
       expect(useAuthStore.getState().user?.id).toBe(userB.id);
+      expect(useAuthStore.getState().sessionExpired).toBe(false);
     } finally {
       mock.restore();
+    }
+  });
+
+  it('flags sessionExpired on a 401 for the active session when localStorage still holds that token', async () => {
+    const mock = new AxiosMockAdapter(apiClient);
+    try {
+      useAuthStore.getState().login({
+        access_token: 'token-a',
+        token_type: 'bearer',
+        expires_in: 1800,
+        user: userA,
+      });
+
+      mock.onGet('/orders').reply(401, { detail: 'Session revoked' });
+
+      await expect(apiClient.get('/orders')).rejects.toThrow('Session revoked');
+
+      const state = useAuthStore.getState();
+      expect(state.isAuthenticated).toBe(false);
+      expect(state.access_token).toBeNull();
+      expect(state.sessionExpired).toBe(true);
+    } finally {
+      mock.restore();
+    }
+  });
+
+  it('expires the session on focus when token_expires_at has passed, clearing caches and booking state', async () => {
+    useAuthStore.getState().login({
+      access_token: 'token-a',
+      token_type: 'bearer',
+      expires_in: 1800,
+      user: userA,
+    });
+    vi.mocked(authApi.me).mockResolvedValue(userA);
+    seedCustomerCaches(queryClient, userA.id);
+    useBookingStore.getState().setOrderId('ord-a');
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AuthInitializer>
+          <div>App</div>
+        </AuthInitializer>
+      </QueryClientProvider>
+    );
+
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 1805 * 1000);
+    try {
+      await act(async () => {
+        window.dispatchEvent(new Event('focus'));
+      });
+
+      await waitFor(() => {
+        expect(useAuthStore.getState().isAuthenticated).toBe(false);
+      });
+      expect(useAuthStore.getState().sessionExpired).toBe(true);
+      expect(useBookingStore.getState().orderId).toBeNull();
+      expect(queryClient.getQueryData(myOrdersQueryKey(userA.id, 1, 20))).toBeUndefined();
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it('adopts a newer tab session on focus expiry check instead of overwriting localStorage', async () => {
+    const baseNow = Date.now();
+    useAuthStore.getState().login({
+      access_token: 'token-a',
+      token_type: 'bearer',
+      expires_in: 1800,
+      user: userA,
+    });
+    vi.mocked(authApi.me).mockResolvedValue(userA);
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AuthInitializer>
+          <div>App</div>
+        </AuthInitializer>
+      </QueryClientProvider>
+    );
+
+    // Another tab signed in as userB with a fresh token valid well past token-a's expiry
+    const serializedB = JSON.stringify({
+      state: {
+        access_token: 'token-b',
+        user: userB,
+        expires_in: 3600,
+        token_expires_at: baseNow + 3600 * 1000,
+        isAuthenticated: true,
+        sessionExpired: false,
+      },
+      version: 0,
+    });
+    window.localStorage.setItem('cinego_token', serializedB);
+
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(baseNow + 1805 * 1000);
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem');
+    try {
+      await act(async () => {
+        window.dispatchEvent(new Event('focus'));
+      });
+
+      await waitFor(() => {
+        expect(useAuthStore.getState().user?.id).toBe(userB.id);
+      });
+      expect(useAuthStore.getState().access_token).toBe('token-b');
+      expect(useAuthStore.getState().sessionExpired).toBe(false);
+      expect(setItemSpy).not.toHaveBeenCalled();
+      expect(window.localStorage.getItem('cinego_token')).toBe(serializedB);
+    } finally {
+      setItemSpy.mockRestore();
+      nowSpy.mockRestore();
     }
   });
 

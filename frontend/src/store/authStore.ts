@@ -8,8 +8,11 @@ export interface AuthState {
   expires_in: number | null;
   token_expires_at: number | null;
   isAuthenticated: boolean;
+  /** True when the session ended because the token expired or was rejected (not a manual logout). */
+  sessionExpired: boolean;
   login: (data: TokenResponse) => void;
   logout: () => void;
+  expireSession: () => void;
   setUser: (user: UserPublic | null, expectedToken?: string) => void;
   isTokenExpired: () => boolean;
 }
@@ -20,7 +23,21 @@ const LOGGED_OUT_SLICE = {
   expires_in: null,
   token_expires_at: null,
   isAuthenticated: false,
+  sessionExpired: false,
 } as const;
+
+export function readRawStoredAccessToken(): string | null {
+  try {
+    const raw = localStorage.getItem('cinego_token');
+    if (!raw) return null;
+    if (!raw.startsWith('{')) return raw;
+    const parsed = JSON.parse(raw);
+    const state = parsed?.state ?? parsed;
+    return typeof state?.access_token === 'string' ? state.access_token : null;
+  } catch {
+    return null;
+  }
+}
 
 export function readStoredAccessToken(): string | null {
   try {
@@ -82,11 +99,21 @@ export const useAuthStore = create<AuthState>()(
           expires_in: expiresInSec,
           token_expires_at: tokenExpiresAt,
           isAuthenticated: true,
+          sessionExpired: false,
         });
       },
 
       logout: () => {
         set({ ...LOGGED_OUT_SLICE });
+      },
+
+      expireSession: () => {
+        // Only flag an expiry when there actually was a session to lose.
+        const hadSession = Boolean(get().access_token);
+        set({
+          ...LOGGED_OUT_SLICE,
+          sessionExpired: hadSession || get().sessionExpired,
+        });
       },
 
       setUser: (user: UserPublic | null, expectedToken?: string) => {
@@ -143,6 +170,9 @@ export const useAuthStore = create<AuthState>()(
           return {
             ...currentState,
             ...LOGGED_OUT_SLICE,
+            sessionExpired: Boolean(
+              (access_token && isExpired) || (!access_token && persisted?.sessionExpired)
+            ),
           };
         }
 
@@ -153,6 +183,7 @@ export const useAuthStore = create<AuthState>()(
           expires_in,
           token_expires_at,
           isAuthenticated: true,
+          sessionExpired: false,
         };
       },
     }

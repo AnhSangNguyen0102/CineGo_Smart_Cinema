@@ -1,5 +1,5 @@
 import axios, { AxiosError } from 'axios';
-import { readStoredAccessToken, useAuthStore } from '../store/authStore';
+import { readRawStoredAccessToken, useAuthStore } from '../store/authStore';
 
 const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';
 
@@ -49,12 +49,13 @@ apiClient.interceptors.response.use(
       try {
         const currentToken = useAuthStore.getState().access_token;
         if (sentToken && sentToken === currentToken) {
-          const storedToken = readStoredAccessToken();
-          if (storedToken !== sentToken) {
+          if (readRawStoredAccessToken() !== sentToken) {
             // Another tab already cleared or replaced the session; sync without writing back.
             void useAuthStore.persist?.rehydrate?.();
           } else {
-            useAuthStore.getState().logout();
+            // The token expired or was revoked on the server. Clear the session and flag it as
+            // expired so ProtectedRoute sends the user to /login with an explanation.
+            useAuthStore.getState().expireSession();
             localStorage.removeItem('access_token');
           }
         }

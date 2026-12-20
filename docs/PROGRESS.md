@@ -1,11 +1,11 @@
 # Tiến độ dự án CineGo Smart Cinema
 
-_Cập nhật: 20/12/2026 — cập nhật kèm nhánh `feature/customer-orders-ui` (đã đồng bộ với `main` tại commit `776c9a4`)_
+_Cập nhật: 20/12/2026 — cập nhật kèm nhánh `feature/customer-orders-ui` (đã đồng bộ với `main` tại commit `64d7919`, sau PR #12)_
 
 ## Tóm tắt
 
 - **Backend (FastAPI):** đủ chức năng MVP — 60 endpoint REST (gồm 2 endpoint health) + 1 WebSocket. Test: **29/29 pass**.
-- **Frontend (React):** đủ 22 route cho cả 4 vai trò (khách, khách hàng, nhân viên, admin). Test: **132/132 pass**, `tsc` và `vite build` không lỗi.
+- **Frontend (React):** đủ 22 route cho cả 4 vai trò (khách, khách hàng, nhân viên, admin). Test: **140/140 pass**, `tsc` và `vite build` không lỗi.
 - **Còn lại:** chốt các nhánh làm trùng với `main`, kiểm tra giao diện trên trình duyệt.
 
 ## Backend
@@ -30,7 +30,7 @@ _Cập nhật: 20/12/2026 — cập nhật kèm nhánh `feature/customer-orders-
 | Bộ chọn rạp trên navbar | ✅ Xong | Lưu trên trình duyệt; các nút chọn rạp ở trang chi tiết phim dùng chung lựa chọn này |
 | Chi tiết phim `/movies/:id` + chọn suất chiếu | ✅ Xong | |
 | Danh sách rạp `/cinemas`, ưu đãi `/offers` | ✅ Xong | |
-| Đăng nhập, đăng ký, quên mật khẩu, đặt lại mật khẩu | ✅ Xong | |
+| Đăng nhập, đăng ký, quên mật khẩu, đặt lại mật khẩu | ✅ Xong | Tự động kết thúc phiên khi hết hạn token (timer + focus/visibility) và hiển thị thông báo hết phiên trên `/login` |
 | Chọn ghế `/showtimes/:id/seats` (WebSocket trực tiếp, gợi ý ghế) | ✅ Xong | |
 | Checkout `/checkout`: đồ ăn, voucher, thanh toán giả lập, huỷ | ✅ Xong | |
 | Vé của tôi `/tickets`: thẻ vé có poster, QR, giờ VN, badge trạng thái | ✅ Xong | Hỗ trợ tải thêm trang (`Load more`) và nhận danh sách mã vé qua router state để mở thẳng vé QR từ đơn hàng mà không đưa mã vé vào URL |

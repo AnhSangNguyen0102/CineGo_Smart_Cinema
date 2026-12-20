@@ -132,4 +132,56 @@ describe('authStore', () => {
     expect(window.localStorage.getItem('cinego_token')).toBe(otherSession);
     expect(useAuthStore.getState().user?.full_name).toBe(mockUser.full_name);
   });
+
+  it('expireSession clears the session and flags it as expired', () => {
+    useAuthStore.getState().login(mockTokenResponse);
+    useAuthStore.getState().expireSession();
+
+    const state = useAuthStore.getState();
+    expect(state.isAuthenticated).toBe(false);
+    expect(state.access_token).toBeNull();
+    expect(state.user).toBeNull();
+    expect(state.sessionExpired).toBe(true);
+  });
+
+  it('expireSession without a session does not flag an expiry', () => {
+    useAuthStore.getState().expireSession();
+    expect(useAuthStore.getState().sessionExpired).toBe(false);
+  });
+
+  it('login and manual logout clear the expired flag', () => {
+    useAuthStore.getState().login(mockTokenResponse);
+    useAuthStore.getState().expireSession();
+    useAuthStore.getState().login(mockTokenResponse);
+    expect(useAuthStore.getState().sessionExpired).toBe(false);
+
+    useAuthStore.getState().expireSession();
+    useAuthStore.getState().logout();
+    expect(useAuthStore.getState().sessionExpired).toBe(false);
+  });
+
+  it('rehydrating an expired stored session clears auth and flags sessionExpired', async () => {
+    window.localStorage.setItem(
+      'cinego_token',
+      JSON.stringify({
+        state: {
+          access_token: 'expired-token',
+          user: mockUser,
+          expires_in: 1800,
+          token_expires_at: Date.now() - 1000,
+          isAuthenticated: true,
+          sessionExpired: false,
+        },
+        version: 0,
+      })
+    );
+
+    await useAuthStore.persist.rehydrate();
+
+    const state = useAuthStore.getState();
+    expect(state.isAuthenticated).toBe(false);
+    expect(state.access_token).toBeNull();
+    expect(state.user).toBeNull();
+    expect(state.sessionExpired).toBe(true);
+  });
 });

@@ -1,6 +1,10 @@
 import React, { useEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { readStoredAccessToken, useAuthStore } from '../../store/authStore';
+import {
+  readRawStoredAccessToken,
+  readStoredAccessToken,
+  useAuthStore,
+} from '../../store/authStore';
 import { useBookingStore } from '../../store/bookingStore';
 import { me } from '../../api/auth';
 import { clearCustomerQueryCache } from '../../utils/customerCache';
@@ -20,8 +24,9 @@ function resetBookingStateIfPresent(): void {
 
 export const AuthInitializer: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const queryClient = useQueryClient();
-  const { access_token, user, logout, setUser } = useAuthStore();
-  const userId = user?.id ?? null;
+  const access_token = useAuthStore((state) => state.access_token);
+  const token_expires_at = useAuthStore((state) => state.token_expires_at);
+  const userId = useAuthStore((state) => state.user?.id ?? null);
   const prevUserIdRef = useRef<string | null>(userId);
   const prevTokenRef = useRef<string | null>(access_token);
 
@@ -79,28 +84,31 @@ export const AuthInitializer: React.FC<{ children: React.ReactNode }> = ({ child
     return () => window.removeEventListener('storage', handleStorage);
   }, [queryClient]);
 
+  // Re-validate a stored session with the backend once on startup.
   useEffect(() => {
-    const { access_token: targetToken, token_expires_at: targetExpiresAt } =
-      useAuthStore.getState();
+    const {
+      access_token: targetToken,
+      isTokenExpired,
+      expireSession,
+      setUser,
+    } = useAuthStore.getState();
 
     // If no token, nothing to revalidate
     if (!targetToken) return;
 
-    // If token is already expired, log out unless another tab already signed into a newer session
-    if (targetExpiresAt && Date.now() >= targetExpiresAt) {
-      const storedToken = readStoredAccessToken();
-      if (storedToken && storedToken !== targetToken) {
+    // If token is already expired, expire it visibly unless another tab already replaced/cleared storage
+    if (isTokenExpired()) {
+      if (readRawStoredAccessToken() !== targetToken) {
         void useAuthStore.persist?.rehydrate?.();
         return;
       }
       resetBookingStateIfPresent();
       clearCustomerQueryCache(queryClient);
-      logout();
+      expireSession();
       return;
     }
 
     let cancelled = false;
-    // Call GET /auth/me to re-validate session with backend
     me()
       .then((userData) => {
         if (cancelled || useAuthStore.getState().access_token !== targetToken) {
@@ -119,20 +127,55 @@ export const AuthInitializer: React.FC<{ children: React.ReactNode }> = ({ child
         if (cancelled || useAuthStore.getState().access_token !== targetToken) {
           return;
         }
-        if (readStoredAccessToken() !== targetToken) {
+        if (readRawStoredAccessToken() !== targetToken) {
           void useAuthStore.persist?.rehydrate?.();
           return;
         }
         console.warn('Session revalidation failed, logging out:', error);
         resetBookingStateIfPresent();
         clearCustomerQueryCache(queryClient);
-        logout();
+        expireSession();
       });
 
     return () => {
       cancelled = true;
     };
   }, []);
+
+  // End the session the moment the token expires, instead of letting the UI keep showing the
+  // user as signed in until the next protected API call fails (e.g. mid-booking).
+  useEffect(() => {
+    if (!access_token || !token_expires_at) return;
+
+    const checkExpiry = () => {
+      const state = useAuthStore.getState();
+      if (!state.access_token || !state.isTokenExpired()) return;
+      if (readRawStoredAccessToken() !== state.access_token) {
+        void useAuthStore.persist?.rehydrate?.();
+        return;
+      }
+      resetBookingStateIfPresent();
+      clearCustomerQueryCache(queryClient);
+      state.expireSession();
+    };
+
+    const delay = Math.max(0, token_expires_at - Date.now());
+    // setTimeout cannot hold more than ~24.8 days; tokens live minutes, but stay safe.
+    const timer = window.setTimeout(checkExpiry, Math.min(delay, 2_147_483_647));
+
+    // Background tabs throttle timers and laptops sleep, so re-check when the tab comes back.
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') checkExpiry();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', checkExpiry);
+
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', checkExpiry);
+    };
+  }, [access_token, token_expires_at, queryClient]);
 
   return <>{children}</>;
 };
