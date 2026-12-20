@@ -47,8 +47,8 @@ Registration accepts only customer data; role values from a client are not accep
 | `GET /showtimes/{showtime_id}/live-seats?ticket=<one-use-ticket>` (WebSocket) | Authenticated one-use ticket | Connect after `POST /auth/socket-ticket`; broadcasts `seat_status_changed` event and changed seat IDs. Re-fetch the seat map after each event. |
 | `POST /vouchers/preview` | Customer | `{ "code", "subtotal" }` → `{ "code", "voucher_type", "discount" }`; 422 when the code is unknown, inactive, expired, used up or the subtotal is below its minimum. Preview only: `POST /orders` recomputes the discount |
 | `POST /orders` | Customer | `{ "showtime_id", "seat_ids": [...], "food_items": [{ "food_item_id", "quantity" }], "voucher_code?" }`; validates active holds and computes all prices on the server |
-| `GET /orders?page=&page_size=` | Customer | Own booking history only |
-| `GET /orders/{order_id}` | Owning Customer | Own order details only |
+| `GET /orders?page=&page_size=` | Customer | Own booking history only; paid orders include `ticket_codes` |
+| `GET /orders/{order_id}` | Owning Customer | Own order details only; paid orders include `ticket_codes` for direct QR handoff |
 | `DELETE /orders/{order_id}` | Owning Customer | Cancels unpaid order and releases its seat holds; paid orders require a separate refund workflow |
 
 Live WebSocket event:
@@ -85,7 +85,7 @@ The connection ticket is short-lived, one-use and stored hashed; do not use bear
 | Method & path | Permission | Behavior |
 |---|---|---|
 | `GET /payments/{payment_id}` | Owning Customer | One payment attempt with its status and, when succeeded, ticket codes |
-| `GET /tickets` | Customer | Own paid-order tickets, including signed QR payload; issued tickets whose showtime has ended are switched to `expired` |
+| `GET /tickets?page=&page_size=` | Customer | Own paid-order tickets ordered deterministically by `(created_at DESC, id DESC)`, including signed QR payload; issued tickets whose showtime has ended are switched to `expired` |
 | `GET /tickets/{ticket_code}` | Owning Customer | One own ticket |
 | `POST /staff/check-in` | Staff or Admin | `{ "qr_token": "<signed-value>" }` (scanned) **or** `{ "ticket_code": "TK..." }` (typed, any case), plus optional `"showtime_id"`; exactly one identifier, otherwise `422`. Validates signature/payment, then atomically checks in once; a second scan returns `result: "already_used"`; an ended showtime returns `410` |
 | `GET /staff/showtimes` | Staff or Admin | Showtimes from 4 hours ago to 7 days ahead, with seat availability, for the check-in screen |
