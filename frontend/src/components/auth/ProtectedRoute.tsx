@@ -17,9 +17,10 @@ export function getDefaultRouteForRole(role?: string | null): string {
 export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowedRoles }) => {
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const user = useAuthStore((state) => state.user);
+  const tokenExpired = useAuthStore((state) => state.isTokenExpired());
   const location = useLocation();
 
-  if (!isAuthenticated) {
+  if (!isAuthenticated || tokenExpired) {
     const currentPath = encodeURIComponent(location.pathname + location.search + location.hash);
     return <Navigate to={`/login?redirect=${currentPath}`} replace />;
   }

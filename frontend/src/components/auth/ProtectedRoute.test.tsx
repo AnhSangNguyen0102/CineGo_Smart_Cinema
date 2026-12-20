@@ -141,4 +141,41 @@ describe('ProtectedRoute', () => {
 
     expect(screen.queryByText('Admin Console')).not.toBeNull();
   });
+
+  it('redirects to /login when the stored token has expired', () => {
+    useAuthStore.getState().login({
+      access_token: 'expired-token',
+      token_type: 'bearer',
+      expires_in: 1800,
+      user: {
+        id: '123',
+        full_name: 'Test User',
+        email: 'test@example.com',
+        phone: null,
+        role: 'customer',
+        status: 'active',
+        created_at: '2026-10-26T10:00:00Z',
+      },
+    });
+    useAuthStore.setState({ token_expires_at: Date.now() - 1000 });
+
+    render(
+      <MemoryRouter initialEntries={['/tickets']}>
+        <Routes>
+          <Route path="/login" element={<div>Login Page</div>} />
+          <Route
+            path="/tickets"
+            element={
+              <ProtectedRoute>
+                <div>Secret Tickets Content</div>
+              </ProtectedRoute>
+            }
+          />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    expect(screen.queryByText('Secret Tickets Content')).toBeNull();
+    expect(screen.queryByText('Login Page')).not.toBeNull();
+  });
 });
