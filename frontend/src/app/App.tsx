@@ -40,7 +40,7 @@ export const App: React.FC = () => {
   return (
     <QueryClientProvider client={queryClient}>
       <AuthInitializer>
-        <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <BrowserRouter>
           <ScrollToHash />
           <Routes>
             <Route path="/login" element={<LoginPage />} />

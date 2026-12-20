@@ -34,6 +34,7 @@ from app.schemas import (
     AdminHallCreate,
     AdminHallOut,
     AdminHallStatusUpdate,
+    AdminHallUpdate,
     AdminMovieCreate,
     AdminMovieUpdate,
     AdminSeatLayoutCreate,
@@ -62,6 +63,36 @@ router = APIRouter(prefix="/admin", tags=["Administration"])
 
 def _as_utc(dt: datetime) -> datetime:
     return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
+
+
+def _seat_row_number(row_label: str) -> int | None:
+    if not row_label or not row_label.isascii() or not row_label.isalpha():
+        return None
+    row_number = 0
+    for character in row_label.upper():
+        row_number = row_number * 26 + ord(character) - ord("A") + 1
+    return row_number
+
+
+def _seat_has_active_booking(db: Session, seat_id: uuid.UUID) -> bool:
+    active_hold = db.scalar(
+        select(SeatHold.id)
+        .where(
+            SeatHold.seat_id == seat_id,
+            SeatHold.released_at.is_(None),
+            SeatHold.expires_at > datetime.now(timezone.utc),
+        )
+        .limit(1)
+    )
+    issued_ticket = db.scalar(
+        select(Ticket.id)
+        .where(
+            Ticket.seat_id == seat_id,
+            Ticket.status.in_(("issued", "checked_in")),
+        )
+        .limit(1)
+    )
+    return active_hold is not None or issued_ticket is not None
 
 
 @router.get("/movies", response_model=dict)
@@ -217,6 +248,52 @@ def create_hall(payload: AdminHallCreate, user: AdminUser, db: DbSession) -> dic
     }
 
 
+@router.patch("/halls/{hall_id}", response_model=AdminHallOut)
+def update_hall(
+    hall_id: uuid.UUID,
+    payload: AdminHallUpdate,
+    user: AdminUser,
+    db: DbSession,
+) -> Hall:
+    del user
+    hall = db.scalar(select(Hall).where(Hall.id == hall_id).with_for_update())
+    if hall is None:
+        raise HTTPException(status_code=404, detail="Hall not found")
+    updates = payload.model_dump(exclude_unset=True)
+    if not updates:
+        raise HTTPException(status_code=422, detail="At least one hall field must be provided")
+
+    rows_count = updates.get("rows_count", hall.rows_count)
+    columns_count = updates.get("columns_count", hall.columns_count)
+    if rows_count < hall.rows_count or columns_count < hall.columns_count:
+        seats = db.scalars(
+            select(Seat).where(Seat.hall_id == hall.id).with_for_update()
+        ).all()
+        out_of_bounds = [
+            seat
+            for seat in seats
+            if (_seat_row_number(seat.row_label) or rows_count + 1) > rows_count
+            or seat.seat_number > columns_count
+        ]
+        for seat in out_of_bounds:
+            if seat.status == "active" and _seat_has_active_booking(db, seat.id):
+                raise HTTPException(
+                    status_code=409,
+                    detail="Cannot shrink the hall layout while an affected seat has an active hold or ticket",
+                )
+            seat.status = "inactive"
+
+    for field, value in updates.items():
+        setattr(hall, field, value)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="A hall with this name already exists in the cinema") from None
+    db.refresh(hall)
+    return hall
+
+
 @router.patch("/halls/{hall_id}/status")
 def update_hall_status(
     hall_id: uuid.UUID,
@@ -267,20 +344,73 @@ def create_seat_layout(
     hall = db.scalar(select(Hall).where(Hall.id == hall_id).with_for_update())
     if hall is None or hall.status != "active":
         raise HTTPException(status_code=404, detail="Active hall not found")
-    if db.scalar(select(Seat.id).where(Seat.hall_id == hall.id).limit(1)) is not None:
-        raise HTTPException(status_code=409, detail="Seat layout already exists; use a dedicated layout migration")
-    if any(seat.seat_number > hall.columns_count for seat in payload.seats):
+    rows_count = payload.rows_count or hall.rows_count
+    columns_count = payload.columns_count or hall.columns_count
+    if any(
+        seat.seat_number > columns_count
+        or (_seat_row_number(seat.row_label) or rows_count + 1) > rows_count
+        for seat in payload.seats
+    ):
         raise HTTPException(status_code=422, detail="Seat number exceeds the hall column count")
-    if len({seat.row_label for seat in payload.seats}) > hall.rows_count:
-        raise HTTPException(status_code=422, detail="Seat rows exceed the hall row count")
-    seats = [Seat(hall_id=hall.id, **seat.model_dump()) for seat in payload.seats]
-    db.add_all(seats)
+
+    existing_seats = db.scalars(
+        select(Seat).where(Seat.hall_id == hall.id).with_for_update()
+    ).all()
+    if not existing_seats and not payload.seats:
+        raise HTTPException(status_code=422, detail="A new seat layout must contain at least one seat")
+    existing_by_position = {
+        (seat.row_label, seat.seat_number): seat for seat in existing_seats
+    }
+    requested_by_position = {
+        (seat.row_label, seat.seat_number): seat for seat in payload.seats
+    }
+    created_seats = 0
+    updated_seats = 0
+    deactivated_seats = 0
+
+    for key, seat in existing_by_position.items():
+        requested = requested_by_position.get(key)
+        if requested is None:
+            if seat.status != "inactive":
+                if _seat_has_active_booking(db, seat.id):
+                    raise HTTPException(
+                        status_code=409,
+                        detail=f"Cannot remove seat {seat.row_label}{seat.seat_number} while it has an active hold or ticket",
+                    )
+                seat.status = "inactive"
+                deactivated_seats += 1
+            continue
+
+        updates = requested.model_dump()
+        if any(getattr(seat, field) != value for field, value in updates.items()):
+            if _seat_has_active_booking(db, seat.id):
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"Cannot modify seat {seat.row_label}{seat.seat_number} while it has an active hold or ticket",
+                )
+            for field, value in updates.items():
+                setattr(seat, field, value)
+            updated_seats += 1
+
+    for key, requested in requested_by_position.items():
+        if key in existing_by_position:
+            continue
+        db.add(Seat(hall_id=hall.id, **requested.model_dump()))
+        created_seats += 1
+
+    hall.rows_count = rows_count
+    hall.columns_count = columns_count
     try:
         db.commit()
     except IntegrityError:
         db.rollback()
         raise HTTPException(status_code=409, detail="Seat layout conflicts with an existing seat") from None
-    return {"hall_id": hall.id, "created_seats": len(seats)}
+    return {
+        "hall_id": hall.id,
+        "created_seats": created_seats,
+        "updated_seats": updated_seats,
+        "deactivated_seats": deactivated_seats,
+    }
 
 
 @router.patch("/seats/{seat_id}", response_model=AdminSeatOut)
@@ -297,24 +427,7 @@ def update_seat(
     updates = payload.model_dump(exclude_unset=True)
     if not updates:
         raise HTTPException(status_code=422, detail="At least one seat field must be provided")
-    active_hold = db.scalar(
-        select(SeatHold.id)
-        .where(
-            SeatHold.seat_id == seat.id,
-            SeatHold.released_at.is_(None),
-            SeatHold.expires_at > datetime.now(timezone.utc),
-        )
-        .limit(1)
-    )
-    issued_ticket = db.scalar(
-        select(Ticket.id)
-        .where(
-            Ticket.seat_id == seat.id,
-            Ticket.status.in_(("issued", "checked_in")),
-        )
-        .limit(1)
-    )
-    if active_hold is not None or issued_ticket is not None:
+    if _seat_has_active_booking(db, seat.id):
         raise HTTPException(
             status_code=409,
             detail="Cannot modify or deactivate a seat with an active hold or ticket",
@@ -337,27 +450,8 @@ def update_seat_status(
     seat = db.scalar(select(Seat).where(Seat.id == seat_id).with_for_update())
     if seat is None:
         raise HTTPException(status_code=404, detail="Seat not found")
-    if payload.status == "inactive":
-        active_hold = db.scalar(
-            select(SeatHold.id)
-            .join(Showtime, SeatHold.showtime_id == Showtime.id)
-            .where(
-                SeatHold.seat_id == seat.id,
-                SeatHold.released_at.is_(None),
-                SeatHold.expires_at > datetime.now(timezone.utc),
-            )
-            .limit(1)
-        )
-        issued_ticket = db.scalar(
-            select(Ticket.id)
-            .where(
-                Ticket.seat_id == seat.id,
-                Ticket.status.in_(("issued", "checked_in")),
-            )
-            .limit(1)
-        )
-        if active_hold is not None or issued_ticket is not None:
-            raise HTTPException(status_code=409, detail="Cannot deactivate a seat with an active hold or ticket")
+    if payload.status == "inactive" and _seat_has_active_booking(db, seat.id):
+        raise HTTPException(status_code=409, detail="Cannot deactivate a seat with an active hold or ticket")
     seat.status = payload.status
     db.commit()
     return {"id": seat.id, "status": seat.status}

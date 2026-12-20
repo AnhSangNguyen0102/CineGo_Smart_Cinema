@@ -655,6 +655,7 @@ def test_catalog_language_vouchers_smart_seat_staff_checkin_and_admin_crud() -> 
             )
             db.add_all([st_future, st_past, v_active])
             db.commit()
+            h1_id = str(h1.id)
             st_future_id = str(st_future.id)
             st_past_id = str(st_past.id)
             seat1_id = str(seats[0].id)
@@ -754,6 +755,36 @@ def test_catalog_language_vouchers_smart_seat_staff_checkin_and_admin_crud() -> 
         assert len(client.get(f"/api/v1/admin/users?q={cust_email}", headers=admin_headers).json()) == 1
         assert len(client.get(f"/api/v1/admin/orders?q={order_data['order_code']}", headers=admin_headers).json()) == 1
         assert client.patch(f"/api/v1/admin/seats/{seat1_id}", headers=admin_headers, json={"seat_type": "vip", "price_modifier": 20000}).status_code == 409
+        assert client.patch(
+            f"/api/v1/admin/halls/{h1_id}",
+            headers=admin_headers,
+            json={"columns_count": 1},
+        ).status_code == 409
+        hall_update = client.patch(
+            f"/api/v1/admin/halls/{h1_id}",
+            headers=admin_headers,
+            json={"name": "Hall X Renovated", "columns_count": 6},
+        )
+        assert hall_update.status_code == 200
+        assert hall_update.json()["name"] == "Hall X Renovated"
+        layout_update = client.put(
+            f"/api/v1/admin/halls/{h1_id}/seats",
+            headers=admin_headers,
+            json={
+                "rows_count": 1,
+                "columns_count": 6,
+                "seats": [
+                    {"row_label": "A", "seat_number": number}
+                    for number in (1, 2, 4, 5, 6)
+                ],
+            },
+        )
+        assert layout_update.status_code == 201
+        updated_layout = client.get(
+            f"/api/v1/admin/halls/{h1_id}/seats", headers=admin_headers
+        ).json()
+        assert next(seat for seat in updated_layout if seat["seat_number"] == 3)["status"] == "inactive"
+        assert next(seat for seat in updated_layout if seat["seat_number"] == 6)["status"] == "active"
         assert client.patch(f"/api/v1/admin/seats/{seat5_id}", headers=admin_headers, json={"seat_type": "vip", "price_modifier": 20000}).status_code == 200
         assert client.patch(f"/api/v1/admin/showtimes/{st_future_id}", headers=admin_headers, json={"base_price": 110000}).status_code == 200
         dash = client.get("/api/v1/admin/dashboard", headers=admin_headers).json()
