@@ -2,7 +2,7 @@
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import CheckoutPage from './CheckoutPage';
 import { useBookingStore } from '../store/bookingStore';
@@ -283,5 +283,73 @@ describe('CheckoutPage', () => {
     await waitFor(() => expect(screen.getByText('Seat Map Page')).toBeDefined());
     expect(release).toHaveBeenCalledTimes(2);
     expect(useBookingStore.getState().holdIds).toEqual([]);
+  });
+});
+
+const TicketsLocationSpy: React.FC = () => {
+  const loc = useLocation();
+  return <div data-testid="tickets-route">{loc.pathname + loc.search}</div>;
+};
+
+describe('CheckoutPage post-payment navigation', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useBookingStore.getState().reset();
+    useBookingStore.getState().setShowtime(mockShowtime);
+    useBookingStore.getState().setSelectedSeats(mockSeats);
+    useBookingStore.getState().setHolds(
+      ['hold-1', 'hold-2'],
+      new Date(Date.now() + 10 * 60 * 1000).toISOString()
+    );
+
+    (ordersApi.listFood as any).mockResolvedValue([]);
+    (ordersApi.createOrder as any).mockResolvedValue({
+      id: 'order-999',
+      order_code: 'CG-ORD-999',
+      showtime_id: mockShowtime.id,
+      subtotal: 210000,
+      discount: 0,
+      total: 210000,
+      payment_status: 'pending',
+      order_status: 'pending_payment',
+      created_at: new Date().toISOString(),
+      items: [],
+      seat_ids: ['seat-1', 'seat-2'],
+    });
+    (ordersApi.payOrder as any).mockResolvedValue({
+      payment_id: 'pay-999',
+      order_id: 'order-999',
+      status: 'succeeded',
+      amount: 210000,
+      ticket_codes: ['CG-TKT-999'],
+      qr_tokens: ['qr-999'],
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('navigates to /tickets?new=... instead of / after successful payment', async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={['/checkout']}>
+          <Routes>
+            <Route path="/checkout" element={<CheckoutPage />} />
+            <Route path="/tickets" element={<TicketsLocationSpy />} />
+            <Route path="/" element={<div data-testid="home-route">Home</div>} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: /Xác nhận đơn hàng/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /Thanh toán/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('tickets-route').textContent).toBe('/tickets?new=CG-TKT-999');
+    });
+    expect(screen.queryByTestId('home-route')).toBeNull();
   });
 });

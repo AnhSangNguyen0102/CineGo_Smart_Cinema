@@ -103,6 +103,8 @@ export const CheckoutPage: React.FC = () => {
 
   // Cancellation state
   const [isCancelling, setIsCancelling] = useState(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const paymentCompletedRef = useRef(false);
 
   // 1. Compute countdown timer
   useEffect(() => {
@@ -356,6 +358,7 @@ export const CheckoutPage: React.FC = () => {
           ? `?new=${encodeURIComponent(res.ticket_codes.join(','))}`
           : '';
         navigate(`/tickets${ticketCodesParam}`, { replace: true });
+        reset();
       } else {
         idempotencyKeyRef.current = generateIdempotencyKey();
         setPaymentError(

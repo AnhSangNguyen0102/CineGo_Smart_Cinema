@@ -63,10 +63,14 @@ apiClient.interceptors.response.use(
       errorMessage = error.message;
     }
 
-    // Keep the HTTP status and response so callers can react to specific codes (404, 409, 422...)
-    return Promise.reject(
-      Object.assign(new Error(errorMessage), { status: error.response?.status, response: error.response })
-    );
+    const wrappedError = new Error(errorMessage) as Error & {
+      status?: number;
+      response?: AxiosError['response'];
+    };
+    wrappedError.status = error.response?.status;
+    wrappedError.response = error.response;
+
+    return Promise.reject(wrappedError);
   }
 );
 

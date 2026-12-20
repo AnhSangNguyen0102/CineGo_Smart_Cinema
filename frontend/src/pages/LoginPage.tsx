@@ -6,6 +6,7 @@ import Footer from '../components/layout/Footer';
 import AmbientEffects from '../components/effects/AmbientEffects';
 import { login as apiLogin } from '../api/auth';
 import { useAuthStore } from '../store/authStore';
+import { getDefaultRouteForRole } from '../components/auth/ProtectedRoute';
 import CineGoLogo from '../components/CineGoLogo';
 
 export const LoginPage: React.FC = () => {
@@ -14,6 +15,7 @@ export const LoginPage: React.FC = () => {
   const [searchParams] = useSearchParams();
   const storeLogin = useAuthStore((state) => state.login);
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  const currentUser = useAuthStore((state) => state.user);
   const user = useAuthStore((state) => state.user);
 
   const [email, setEmail] = useState('');
@@ -26,7 +28,7 @@ export const LoginPage: React.FC = () => {
 
   // Safe redirect path calculation
   const rawRedirect = searchParams.get('redirect');
-  const redirectTarget =
+  const explicitRedirect =
     rawRedirect &&
     rawRedirect.startsWith('/') &&
     !rawRedirect.startsWith('//') &&
@@ -40,9 +42,9 @@ export const LoginPage: React.FC = () => {
   // If already logged in, navigate away
   React.useEffect(() => {
     if (isAuthenticated) {
-      navigate(redirectTarget, { replace: true });
+      navigate(explicitRedirect || getDefaultRouteForRole(currentUser?.role), { replace: true });
     }
-  }, [isAuthenticated, navigate, redirectTarget]);
+  }, [isAuthenticated, navigate, explicitRedirect, currentUser?.role]);
 
   const validate = (): boolean => {
     const errors: { email?: string; password?: string } = {};
@@ -80,7 +82,7 @@ export const LoginPage: React.FC = () => {
       });
 
       storeLogin(response);
-      navigate(redirectTarget, { replace: true });
+      navigate(explicitRedirect || getDefaultRouteForRole(response.user.role), { replace: true });
     } catch (err: any) {
       const message: string = err?.message || 'Login failed. Please try again.';
 
@@ -131,6 +133,13 @@ export const LoginPage: React.FC = () => {
           {searchParams.get('registered') === '1' && (
             <div className="mb-5 p-3.5 rounded-btn bg-green-500/10 border border-green-500/30 text-green-300 text-xs sm:text-sm">
               Tạo tài khoản thành công! Vui lòng đăng nhập.
+            </div>
+          )}
+
+          {/* Password Reset Success Notice */}
+          {searchParams.get('reset') === '1' && (
+            <div className="mb-5 p-3.5 rounded-btn bg-green-500/10 border border-green-500/30 text-green-300 text-xs sm:text-sm">
+              Password updated successfully! Please sign in with your new password.
             </div>
           )}
 
@@ -226,6 +235,14 @@ export const LoginPage: React.FC = () => {
               {fieldErrors.password && (
                 <p className="mt-1 text-xs text-red-400 font-medium">{fieldErrors.password}</p>
               )}
+              <div className="mt-1.5 text-right">
+                <Link
+                  to="/forgot-password"
+                  className="text-xs font-medium text-cinema-muted hover:text-white underline underline-offset-2 transition-colors"
+                >
+                  Forgot password?
+                </Link>
+              </div>
             </div>
 
             {/* Submit Button */}

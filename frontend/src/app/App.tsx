@@ -5,10 +5,22 @@ import HomePage from '../pages/HomePage';
 import MovieDetailPage from '../pages/MovieDetailPage';
 import LoginPage from '../pages/LoginPage';
 import RegisterPage from '../pages/RegisterPage';
+import ForgotPasswordPage from '../pages/ForgotPasswordPage';
+import ResetPasswordPage from '../pages/ResetPasswordPage';
+import ProfilePage from '../pages/ProfilePage';
+import CinemasPage from '../pages/CinemasPage';
+import OffersPage from '../pages/OffersPage';
 import TicketsPage from '../pages/TicketsPage';
 import SeatSelectionPage from '../pages/SeatSelectionPage';
 import CheckoutPage from '../pages/CheckoutPage';
 import StaffCheckInPage from '../pages/StaffCheckInPage';
+import AdminDashboardPage from '../pages/admin/AdminDashboardPage';
+import AdminMoviesPage from '../pages/admin/AdminMoviesPage';
+import AdminCinemasPage from '../pages/admin/AdminCinemasPage';
+import AdminShowtimesPage from '../pages/admin/AdminShowtimesPage';
+import AdminFoodPage from '../pages/admin/AdminFoodPage';
+import AdminOrdersPage from '../pages/admin/AdminOrdersPage';
+import AdminUsersPage from '../pages/admin/AdminUsersPage';
 import ProtectedRoute from '../components/auth/ProtectedRoute';
 import RoleRoute from '../components/auth/RoleRoute';
 import AuthInitializer from '../components/auth/AuthInitializer';
@@ -33,6 +45,18 @@ export const App: React.FC = () => {
           <Routes>
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
+            <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+            <Route path="/reset-password" element={<ResetPasswordPage />} />
+            <Route path="/cinemas" element={<CinemasPage />} />
+            <Route path="/offers" element={<OffersPage />} />
+            <Route
+              path="/profile"
+              element={
+                <ProtectedRoute>
+                  <ProfilePage />
+                </ProtectedRoute>
+              }
+            />
             <Route
               path="/tickets"
               element={
@@ -60,9 +84,65 @@ export const App: React.FC = () => {
             <Route
               path="/staff/check-in"
               element={
-                <RoleRoute roles={['staff', 'admin']}>
+                <ProtectedRoute allowedRoles={['staff', 'admin']}>
                   <StaffCheckInPage />
-                </RoleRoute>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin"
+              element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminDashboardPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/movies"
+              element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminMoviesPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/cinemas"
+              element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminCinemasPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/showtimes"
+              element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminShowtimesPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/food"
+              element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminFoodPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/orders"
+              element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminOrdersPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/admin/users"
+              element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminUsersPage />
+                </ProtectedRoute>
               }
             />
             <Route path="/movies/:id" element={<MovieDetailPage />} />

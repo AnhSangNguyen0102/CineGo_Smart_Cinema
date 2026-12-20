@@ -10,7 +10,10 @@ from sqlalchemy.orm import Session
 
 from app.dependencies import CustomerUser, DbSession
 from app.models import (
+    Cinema,
     FoodItem,
+    Hall,
+    Movie,
     Order,
     OrderItem,
     Payment,
@@ -18,6 +21,7 @@ from app.models import (
     SeatHold,
     Showtime,
     Ticket,
+    User,
     Voucher,
 )
 from app.routers.seats import seat_socket_manager
@@ -38,18 +42,67 @@ router = APIRouter(tags=["Orders & Payments"])
 def _order_response(db: Session, order: Order) -> OrderOut:
     items = db.scalars(select(OrderItem).where(OrderItem.order_id == order.id)).all()
     holds = db.scalars(select(SeatHold).where(SeatHold.order_id == order.id)).all()
+    tickets = db.scalars(select(Ticket).where(Ticket.order_id == order.id)).all()
+
+    seat_ids = [hold.seat_id for hold in holds]
+    if not seat_ids and tickets:
+        seat_ids = [ticket.seat_id for ticket in tickets]
+
+    seat_rows = (
+        db.scalars(select(Seat).where(Seat.id.in_(seat_ids)).order_by(Seat.row_label, Seat.seat_number)).all()
+        if seat_ids
+        else []
+    )
+    seat_labels = [f"{s.row_label}{s.seat_number}" for s in seat_rows]
+
+    food_ids = [item.ref_id for item in items]
+    food_map = (
+        {
+            f.id: f.name
+            for f in db.scalars(select(FoodItem).where(FoodItem.id.in_(food_ids))).all()
+        }
+        if food_ids
+        else {}
+    )
+
+    showtime = db.get(Showtime, order.showtime_id)
+    movie = db.get(Movie, showtime.movie_id) if showtime else None
+    hall = db.get(Hall, showtime.hall_id) if showtime else None
+    cinema = db.get(Cinema, hall.cinema_id) if hall else None
+    owner = db.get(User, order.user_id)
+
+    item_outs = [
+        OrderItemOut(
+            id=item.id,
+            item_type=item.item_type,
+            ref_id=item.ref_id,
+            item_name=food_map.get(item.ref_id),
+            quantity=item.quantity,
+            unit_price=item.unit_price,
+            amount=item.amount,
+        )
+        for item in items
+    ]
+
     return OrderOut(
         id=order.id,
         order_code=order.order_code,
         showtime_id=order.showtime_id,
+        movie_title=movie.title if movie else None,
+        cinema_name=cinema.name if cinema else None,
+        hall_name=hall.name if hall else None,
+        showtime_start_at=showtime.start_at if showtime else None,
         subtotal=order.subtotal,
         discount=order.discount,
         total=order.total,
         payment_status=order.payment_status,
         order_status=order.order_status,
         created_at=order.created_at,
-        items=[OrderItemOut.model_validate(item) for item in items],
-        seat_ids=[hold.seat_id for hold in holds],
+        items=item_outs,
+        seat_ids=seat_ids,
+        seat_labels=seat_labels,
+        user_email=owner.email if owner else None,
+        user_full_name=owner.full_name if owner else None,
     )
 
 
@@ -354,4 +407,15 @@ async def pay_order(
         raise HTTPException(status_code=409, detail="Payment could not be completed; refresh the order") from None
     db.refresh(payment)
     await seat_socket_manager.publish(order.showtime_id, [hold.seat_id for hold in holds])
+    return _payment_response(db, payment, order)
+
+
+@router.get("/payments/{payment_id}", response_model=PaymentOut)
+def get_payment(payment_id: uuid.UUID, user: CustomerUser, db: DbSession) -> PaymentOut:
+    payment = db.get(Payment, payment_id)
+    if payment is None:
+        raise HTTPException(status_code=404, detail="Payment not found")
+    order = db.get(Order, payment.order_id)
+    if order is None or order.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Payment not found")
     return _payment_response(db, payment, order)

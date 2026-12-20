@@ -36,13 +36,21 @@ export const ShowtimePicker: React.FC<ShowtimePickerProps> = ({ movie }) => {
   const { cinemaId: preferredCinemaId, setCinemaId } = useCinemaStore();
 
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [selectedCinemaId, setSelectedCinemaId] = useState<string>('all');
   const [selectedShowtimeId, setSelectedShowtimeId] = useState<string | null>(null);
 
   const days = useMemo(() => groupShowtimesByDay(showtimes ?? []), [showtimes]);
   const activeDay = days.find((day) => day.date === selectedDate) ?? days[0];
 
+  const visibleCinemas = useMemo(() => {
+    if (!activeDay) return [];
+    if (selectedCinemaId === 'all') return activeDay.cinemas;
+    const filtered = activeDay.cinemas.filter((c) => c.cinemaId === selectedCinemaId);
+    return filtered.length > 0 ? filtered : activeDay.cinemas;
+  }, [activeDay, selectedCinemaId]);
+
   // Derived on every refetch, so a showtime that just sold out can't stay selected.
-  const selection = activeDay?.cinemas
+  const selection = visibleCinemas
     .flatMap((cinema) => cinema.options.map((option) => ({ cinema, option })))
     .find(
       ({ option }) => option.showtime.id === selectedShowtimeId && option.state === 'available'
@@ -58,6 +66,7 @@ export const ShowtimePicker: React.FC<ShowtimePickerProps> = ({ movie }) => {
 
   const handleSelectDate = (date: string) => {
     setSelectedDate(date);
+    setSelectedCinemaId('all');
     setSelectedShowtimeId(null);
   };
 
@@ -173,19 +182,42 @@ export const ShowtimePicker: React.FC<ShowtimePickerProps> = ({ movie }) => {
             })}
           </div>
 
-          {preferredCinema && (
-            <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs sm:text-sm text-slate-300">
-              <span className="inline-flex items-center gap-1.5">
-                <MapPin className="w-3.5 h-3.5 text-brand" />
-                Đang xem suất chiếu tại <strong className="text-white">{preferredCinema.name}</strong>
-              </span>
+          {/* Cinema Filter Pills (UC-04) */}
+          {activeDay.cinemas.length > 1 && (
+            <div className="mt-4 flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => setCinemaId(null)}
-                className="font-semibold text-brand hover:text-brand-300 cursor-pointer"
+                onClick={() => {
+                  setSelectedCinemaId('all');
+                  setSelectedShowtimeId(null);
+                }}
+                className={cn(
+                  'px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-colors cursor-pointer',
+                  selectedCinemaId === 'all'
+                    ? 'bg-white/15 border-white/30 text-white'
+                    : 'bg-white/5 border-white/10 text-cinema-muted hover:text-white hover:bg-white/10'
+                )}
               >
-                Xem tất cả rạp
+                All Cinemas ({activeDay.cinemas.length})
               </button>
+              {activeDay.cinemas.map((c) => (
+                <button
+                  key={c.cinemaId}
+                  type="button"
+                  onClick={() => {
+                    setSelectedCinemaId(c.cinemaId);
+                    setSelectedShowtimeId(null);
+                  }}
+                  className={cn(
+                    'px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-colors cursor-pointer',
+                    selectedCinemaId === c.cinemaId
+                      ? 'bg-brand/20 border-brand text-white'
+                      : 'bg-white/5 border-white/10 text-cinema-muted hover:text-white hover:bg-white/10'
+                  )}
+                >
+                  {c.cinemaName}
+                </button>
+              ))}
             </div>
           )}
 

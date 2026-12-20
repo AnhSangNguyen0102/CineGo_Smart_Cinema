@@ -171,25 +171,39 @@ def _send_reset_email(email: str, token: str) -> None:
 @router.post("/password-reset/request", status_code=status.HTTP_202_ACCEPTED)
 def request_password_reset(payload: PasswordResetRequest, db: DbSession) -> dict[str, str]:
     settings = get_settings()
-    if not settings.smtp_host or not settings.smtp_from_email or not settings.frontend_reset_url:
+    smtp_configured = bool(
+        settings.smtp_host and settings.smtp_from_email and settings.frontend_reset_url
+    )
+    if not smtp_configured and settings.environment == "production":
         raise HTTPException(status_code=503, detail="Password recovery email is not configured")
-    user = db.scalar(select(User).where(User.email == str(payload.email).lower(), User.status == "active"))
+
+    user = db.scalar(
+        select(User).where(User.email == str(payload.email).lower(), User.status == "active")
+    )
+    response: dict[str, str] = {
+        "message": "If the account exists, password reset instructions have been sent."
+    }
     if user is not None:
         raw_token = secrets.token_urlsafe(32)
         reset_record = PasswordResetToken(
             user_id=user.id,
             token_hash=hash_reset_token(raw_token),
-            expires_at=datetime.now(timezone.utc) + timedelta(minutes=30),
+            expires_at=datetime.now(timezone.utc) + timedelta(minutes=15),
         )
         db.add(reset_record)
         db.commit()
-        try:
-            _send_reset_email(user.email, raw_token)
-        except (OSError, smtplib.SMTPException):
-            db.delete(reset_record)
-            db.commit()
-            raise HTTPException(status_code=503, detail="Password recovery email could not be sent") from None
-    return {"message": "If the account exists, password reset instructions have been sent."}
+        if smtp_configured:
+            try:
+                _send_reset_email(user.email, raw_token)
+            except (OSError, smtplib.SMTPException):
+                db.delete(reset_record)
+                db.commit()
+                raise HTTPException(
+                    status_code=503, detail="Password recovery email could not be sent"
+                ) from None
+        else:
+            response["demo_token"] = raw_token
+    return response
 
 
 @router.post("/password-reset/confirm", status_code=status.HTTP_204_NO_CONTENT)
