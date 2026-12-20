@@ -33,7 +33,7 @@ export const Tabs: React.FC<TabsProps> = ({
   return (
     <div
       role="tablist"
-      aria-label="Movie status tabs"
+      aria-label="Trạng thái phim"
       className={cn('flex items-center gap-6 border-b border-white/10', className)}
     >
       {tabs.map((tab, idx) => {

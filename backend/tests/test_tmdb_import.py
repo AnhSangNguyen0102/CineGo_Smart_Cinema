@@ -1,4 +1,5 @@
 from collections.abc import Mapping
+from datetime import date
 from io import BytesIO
 from typing import Any
 from urllib.error import HTTPError, URLError
@@ -15,6 +16,7 @@ from app.tmdb_import import (
     TMDBProviderError,
     build_movie_record,
     crawl_and_import,
+    refresh_existing_movies,
 )
 
 
@@ -31,11 +33,18 @@ def _details() -> dict[str, Any]:
         "genres": [{"id": 28, "name": "Action"}],
         "original_language": "en",
         "poster_path": "/poster.jpg",
+        "backdrop_path": "/backdrop.jpg",
+        "release_date": "2026-09-01",
+        "vote_average": 7.456,
+        "vote_count": 1200,
         "release_dates": {
             "results": [
                 {
                     "iso_3166_1": "US",
-                    "release_dates": [{"certification": "PG-13", "type": 3}],
+                    "release_dates": [
+                        {"certification": "", "type": 1, "release_date": "2026-08-20T00:00:00.000Z"},
+                        {"certification": "PG-13", "type": 3, "release_date": "2026-10-24T00:00:00.000Z"},
+                    ],
                 }
             ]
         },
@@ -86,6 +95,21 @@ def test_movie_record_maps_details_and_credits_to_database_fields() -> None:
     assert record.poster_url == "https://image.tmdb.org/t/p/w500/poster.jpg"
     assert record.cast[0].name == "An Actor"
     assert record.cast[0].character == "The Lead"
+    assert record.backdrop_url == "https://image.tmdb.org/t/p/w1280/backdrop.jpg"
+    assert record.release_date == date(2026, 10, 24)  # the region's theatrical date
+    assert record.vote_average == 7.5
+
+
+def test_movie_record_falls_back_to_primary_release_date_and_skips_unrated_scores() -> None:
+    details = _details()
+    details["vote_count"] = 0
+    details["backdrop_path"] = None
+
+    record = build_movie_record(_discovered(), details, _credits(), "VN")
+
+    assert record.release_date == date(2026, 9, 1)
+    assert record.vote_average is None
+    assert record.backdrop_url is None
 
 
 def test_movie_record_rejects_missing_required_runtime() -> None:
@@ -240,5 +264,48 @@ def test_import_persists_cast_and_is_idempotent() -> None:
             assert movie.status == "coming_soon"
             assert db.scalar(select(func.count()).select_from(CastMember)) == 1
             assert db.scalar(select(func.count()).select_from(MovieCast)) == 1
+            assert movie.backdrop_url == "https://image.tmdb.org/t/p/w1280/backdrop.jpg"
+            assert movie.release_date == date(2026, 10, 24)
+            assert movie.vote_average == 7.5
+    finally:
+        engine.dispose()
+
+
+def test_refresh_existing_updates_imported_movies_and_skips_failures() -> None:
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(
+        engine,
+        tables=[Movie.__table__, CastMember.__table__, MovieCast.__table__],
+    )
+    session_factory = sessionmaker(bind=engine, expire_on_commit=False)
+    with session_factory() as db:
+        db.add_all(
+            [
+                Movie(tmdb_id=42, title="Old title", duration_minutes=100, status="now_showing"),
+                Movie(tmdb_id=99, title="Removed upstream", duration_minutes=90, status="coming_soon"),
+                Movie(title="Added by an admin", duration_minutes=95, status="coming_soon"),
+            ]
+        )
+        db.commit()
+
+    class FakeClient:
+        def movie_details(self, movie_id: int, _language: str) -> dict[str, Any]:
+            if movie_id == 99:
+                raise TMDBProviderError("TMDB returned HTTP 404")
+            return _details()
+
+        def movie_credits(self, _movie_id: int, _language: str) -> dict[str, Any]:
+            return _credits()
+
+    try:
+        summary = refresh_existing_movies(session_factory, FakeClient(), language="en-US", region="US")
+        assert (summary.created, summary.updated, summary.skipped) == (0, 1, 1)
+
+        with session_factory() as db:
+            movie = db.scalar(select(Movie).where(Movie.tmdb_id == 42))
+            assert movie is not None
+            assert movie.title == "CineGo Test"
+            assert movie.backdrop_url == "https://image.tmdb.org/t/p/w1280/backdrop.jpg"
+            assert movie.status == "now_showing"  # admin-managed status is kept
     finally:
         engine.dispose()

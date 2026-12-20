@@ -106,6 +106,22 @@ export async function createOrder(payload: OrderCreatePayload): Promise<OrderRes
   };
 }
 
+export interface VoucherPreview {
+  code: string;
+  voucher_type: 'fixed' | 'percent';
+  discount: number;
+}
+
+/**
+ * Check a voucher against the current cart subtotal before the order exists.
+ * The order recomputes the discount server-side when it is created.
+ * Endpoint: POST /api/v1/vouchers/preview (422 when the code cannot be used)
+ */
+export async function previewVoucher(code: string, subtotal: number): Promise<VoucherPreview> {
+  const { data } = await apiClient.post<VoucherPreview>('/vouchers/preview', { code, subtotal });
+  return { ...data, discount: Number(data.discount) };
+}
+
 /**
  * Retrieve an existing order by ID.
  * Endpoint: GET /api/v1/orders/:orderId

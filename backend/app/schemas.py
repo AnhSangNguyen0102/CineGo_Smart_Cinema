@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 
@@ -115,6 +115,9 @@ class MovieOut(BaseModel):
     age_rating: str | None
     trailer_url: str | None
     poster_url: str | None
+    backdrop_url: str | None = None
+    release_date: date | None = None
+    vote_average: float | None = None
     status: str
 
 
@@ -216,6 +219,17 @@ class OrderCreateRequest(BaseModel):
         return self
 
 
+class VoucherPreviewRequest(BaseModel):
+    code: str = Field(min_length=1, max_length=40)
+    subtotal: Decimal = Field(ge=0)
+
+
+class VoucherPreviewOut(BaseModel):
+    code: str
+    voucher_type: Literal["fixed", "percent"]
+    discount: Decimal
+
+
 class OrderItemOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: uuid.UUID
@@ -271,14 +285,24 @@ class TicketOut(BaseModel):
     hall_name: str
     start_at: datetime
     seat_label: str
+    seat_type: str | None = None
     qr_token: str
     checked_in_at: datetime | None
     poster_url: str | None = None
 
 
 class CheckInRequest(BaseModel):
-    qr_token: str = Field(min_length=50, max_length=256)
+    """Either the signed QR token (scanned) or the ticket code (typed by staff when the QR cannot be read)."""
+
+    qr_token: str | None = Field(default=None, min_length=50, max_length=256)
+    ticket_code: str | None = Field(default=None, min_length=4, max_length=40)
     showtime_id: uuid.UUID | None = None
+
+    @model_validator(mode="after")
+    def require_one_identifier(self) -> "CheckInRequest":
+        if (self.qr_token is None) == (self.ticket_code is None):
+            raise ValueError("Provide exactly one of qr_token or ticket_code")
+        return self
 
 
 class CheckInOut(BaseModel):
@@ -288,6 +312,9 @@ class CheckInOut(BaseModel):
     showtime_start: datetime
     seat_label: str
     checked_in_at: datetime
+    cinema_name: str | None = None
+    hall_name: str | None = None
+    seat_type: str | None = None
 
 
 class AdminMovieCreate(BaseModel):
@@ -301,6 +328,9 @@ class AdminMovieCreate(BaseModel):
     age_rating: str | None = Field(default=None, max_length=20)
     trailer_url: str | None = Field(default=None, max_length=2048)
     poster_url: str | None = Field(default=None, max_length=2048)
+    backdrop_url: str | None = Field(default=None, max_length=2048)
+    release_date: date | None = None
+    vote_average: float | None = Field(default=None, ge=0, le=10)
     status: Literal["now_showing", "coming_soon", "inactive"] = "coming_soon"
 
     @field_validator("title")
@@ -323,6 +353,9 @@ class AdminMovieUpdate(BaseModel):
     age_rating: str | None = Field(default=None, max_length=20)
     trailer_url: str | None = Field(default=None, max_length=2048)
     poster_url: str | None = Field(default=None, max_length=2048)
+    backdrop_url: str | None = Field(default=None, max_length=2048)
+    release_date: date | None = None
+    vote_average: float | None = Field(default=None, ge=0, le=10)
     status: Literal["now_showing", "coming_soon", "inactive"] | None = None
 
 

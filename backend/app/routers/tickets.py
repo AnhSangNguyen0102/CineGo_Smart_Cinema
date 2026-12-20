@@ -36,6 +36,7 @@ def _ticket_response(db: Session, ticket: Ticket) -> TicketOut:
         hall_name=hall.name,
         start_at=showtime.start_at,
         seat_label=f"{seat.row_label}{seat.seat_number}",
+        seat_type=seat.seat_type,
         qr_token=sign_ticket(ticket.id),
         checked_in_at=ticket.checked_in_at,
         poster_url=movie.poster_url,
@@ -75,10 +76,14 @@ def get_my_ticket(ticket_code: str, user: CustomerUser, db: DbSession) -> Ticket
 @router.post("/staff/check-in", response_model=CheckInOut)
 def check_in(payload: CheckInRequest, user: StaffUser, db: DbSession) -> CheckInOut:
     del user
-    ticket_id = verify_ticket_token(payload.qr_token)
-    if ticket_id is None:
-        raise HTTPException(status_code=404, detail="Invalid ticket")
-    ticket = db.scalar(select(Ticket).where(Ticket.id == ticket_id).with_for_update())
+    if payload.qr_token is not None:
+        ticket_id = verify_ticket_token(payload.qr_token)
+        if ticket_id is None:
+            raise HTTPException(status_code=404, detail="Invalid ticket")
+        ticket_filter = Ticket.id == ticket_id
+    else:
+        ticket_filter = Ticket.ticket_code == payload.ticket_code.strip().upper()
+    ticket = db.scalar(select(Ticket).where(ticket_filter).with_for_update())
     if ticket is None:
         raise HTTPException(status_code=404, detail="Invalid ticket")
     order = db.get(Order, ticket.order_id)
@@ -86,6 +91,7 @@ def check_in(payload: CheckInRequest, user: StaffUser, db: DbSession) -> CheckIn
     seat = db.get(Seat, ticket.seat_id)
     hall = db.get(Hall, seat.hall_id) if seat else None
     movie = db.get(Movie, showtime.movie_id) if showtime else None
+    cinema = db.get(Cinema, hall.cinema_id) if hall else None
     if any(item is None for item in (order, showtime, seat, hall, movie)):
         raise HTTPException(status_code=500, detail="Ticket data is incomplete")
     if payload.showtime_id is not None and payload.showtime_id != ticket.showtime_id:
@@ -105,6 +111,9 @@ def check_in(payload: CheckInRequest, user: StaffUser, db: DbSession) -> CheckIn
             showtime_start=showtime.start_at,
             seat_label=f"{seat.row_label}{seat.seat_number}",
             checked_in_at=ticket.checked_in_at or now,
+            cinema_name=cinema.name if cinema else None,
+            hall_name=hall.name,
+            seat_type=seat.seat_type,
         )
     ticket.status = "checked_in"
     ticket.checked_in_at = now
@@ -116,6 +125,9 @@ def check_in(payload: CheckInRequest, user: StaffUser, db: DbSession) -> CheckIn
         showtime_start=showtime.start_at,
         seat_label=f"{seat.row_label}{seat.seat_number}",
         checked_in_at=now,
+        cinema_name=cinema.name if cinema else None,
+        hall_name=hall.name,
+        seat_type=seat.seat_type,
     )
 
 

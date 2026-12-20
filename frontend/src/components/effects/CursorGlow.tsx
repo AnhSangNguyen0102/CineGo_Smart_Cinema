@@ -124,7 +124,6 @@ export const CursorGlow: React.FC<CursorGlowProps> = ({
           top: 0,
           left: 0,
           borderRadius: '50%',
-          filter: 'blur(60px)',
           willChange: 'transform',
         }}
       />
@@ -140,7 +139,6 @@ export const CursorGlow: React.FC<CursorGlowProps> = ({
           top: 0,
           left: 0,
           borderRadius: '50%',
-          filter: 'blur(75px)',
           willChange: 'transform',
         }}
       />

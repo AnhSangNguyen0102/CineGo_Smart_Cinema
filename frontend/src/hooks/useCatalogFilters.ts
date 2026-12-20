@@ -1,7 +1,21 @@
 import { useState, useEffect, useCallback } from 'react';
 import { MovieStatus } from '../types/movie';
+import { MovieSortKey } from '../api/catalog';
 
-export type SortOption = 'title-asc' | 'title-desc' | 'duration-asc' | 'duration-desc';
+export type SortOption = MovieSortKey;
+
+/** Default order of the catalog; it is left out of the URL. */
+export const DEFAULT_SORT: SortOption = 'newest';
+
+const SORT_OPTIONS: readonly SortOption[] = ['newest', 'title', '-title', 'duration', '-duration'];
+
+export const SORT_LABELS: Record<SortOption, string> = {
+  newest: 'Mới cập nhật',
+  title: 'Tên (A – Z)',
+  '-title': 'Tên (Z – A)',
+  duration: 'Thời lượng ngắn nhất',
+  '-duration': 'Thời lượng dài nhất',
+};
 
 export interface CatalogFilters {
   q: string;
@@ -9,7 +23,6 @@ export interface CatalogFilters {
   language: string;
   tab: MovieStatus;
   sort: SortOption;
-  page: number;
 }
 
 const FILTER_EVENT = 'catalog-filters-changed';
@@ -21,8 +34,7 @@ export function getFiltersFromURL(): CatalogFilters {
       genre: 'All',
       language: 'All',
       tab: 'now_showing',
-      sort: 'title-asc',
-      page: 1,
+      sort: DEFAULT_SORT,
     };
   }
 
@@ -86,20 +98,15 @@ export function updateURLParams(
   }
 
   if (newValues.sort !== undefined) {
-    if (newValues.sort !== 'title-asc') {
+    if (newValues.sort !== DEFAULT_SORT) {
       params.set('sort', newValues.sort);
     } else {
       params.delete('sort');
     }
   }
 
-  if (newValues.page !== undefined) {
-    if (newValues.page > 1) {
-      params.set('page', newValues.page.toString());
-    } else {
-      params.delete('page');
-    }
-  }
+  // "Load more" replaced numbered pages; drop a stale ?page= from old links.
+  params.delete('page');
 
   const queryStr = params.toString() ? `?${params.toString()}` : '';
   const newUrl = `${window.location.pathname}${queryStr}${window.location.hash}`;
@@ -114,7 +121,7 @@ export function updateURLParams(
 }
 
 /**
- * Shared hook to synchronize catalog filters (search query, genre, tab, sort, pagination)
+ * Shared hook to synchronize catalog filters (search query, genre, tab, sort)
  * across the Sticky Navbar, Discover section, and URL search parameters.
  */
 export function useCatalogFilters() {
@@ -148,7 +155,7 @@ export function useCatalogFilters() {
 
   const setQuery = useCallback(
     (query: string, navigateToSection: boolean = false) => {
-      updateURLParams({ q: query, page: 1 });
+      updateURLParams({ q: query });
       if (navigateToSection) {
         scrollToDiscover();
       }
@@ -157,7 +164,7 @@ export function useCatalogFilters() {
   );
 
   const setGenre = useCallback((genre: string) => {
-    updateURLParams({ genre, page: 1 });
+    updateURLParams({ genre });
   }, []);
 
   const setLanguage = useCallback((language: string) => {
@@ -165,23 +172,19 @@ export function useCatalogFilters() {
   }, []);
 
   const setTab = useCallback((tab: MovieStatus) => {
-    updateURLParams({ tab, page: 1 });
+    updateURLParams({ tab });
   }, []);
 
   const setSort = useCallback((sort: SortOption) => {
     updateURLParams({ sort });
   }, []);
 
-  const setPage = useCallback((page: number) => {
-    updateURLParams({ page });
-  }, []);
-
   const clearSearch = useCallback(() => {
-    updateURLParams({ q: '', page: 1 });
+    updateURLParams({ q: '' });
   }, []);
 
   const clearGenre = useCallback(() => {
-    updateURLParams({ genre: 'All', page: 1 });
+    updateURLParams({ genre: 'All' });
   }, []);
 
   const clearLanguage = useCallback(() => {
@@ -199,7 +202,6 @@ export function useCatalogFilters() {
     setLanguage,
     setTab,
     setSort,
-    setPage,
     clearSearch,
     clearGenre,
     clearLanguage,

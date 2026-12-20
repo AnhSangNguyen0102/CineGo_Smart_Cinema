@@ -12,6 +12,16 @@ from app.schemas import CinemaOut, FoodOut, MovieOut, PublicVoucherOut, SeatMapO
 
 router = APIRouter(tags=["Catalog"])
 
+MovieSort = Literal["title", "-title", "duration", "-duration", "newest"]
+
+MOVIE_ORDER = {
+    "title": (Movie.title.asc(),),
+    "-title": (Movie.title.desc(),),
+    "duration": (Movie.duration_minutes.asc(), Movie.title.asc()),
+    "-duration": (Movie.duration_minutes.desc(), Movie.title.asc()),
+    "newest": (Movie.created_at.desc(), Movie.title.asc()),
+}
+
 
 @router.get("/movies", response_model=dict)
 def list_movies(
@@ -22,6 +32,7 @@ def list_movies(
     status_filter: Literal["now_showing", "coming_soon"] | None = Query(default=None, alias="status"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
+    sort: MovieSort = Query(default="title"),
 ) -> dict:
     query = select(Movie).where(Movie.status != "inactive")
     if q:
@@ -33,7 +44,7 @@ def list_movies(
     if status_filter:
         query = query.where(Movie.status == status_filter)
     total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
-    movies = db.scalars(query.order_by(Movie.title).offset((page - 1) * page_size).limit(page_size)).all()
+    movies = db.scalars(query.order_by(*MOVIE_ORDER[sort], Movie.id).offset((page - 1) * page_size).limit(page_size)).all()
     return {
         "items": [MovieOut.model_validate(movie).model_dump(mode="json") for movie in movies],
         "page": page,

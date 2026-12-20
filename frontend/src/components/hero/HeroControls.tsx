@@ -1,8 +1,11 @@
 import React from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Film } from 'lucide-react';
+import { Movie } from '../../types/movie';
+import { cn } from '../../utils/cn';
+import { tmdbImage } from '../../utils/tmdbImage';
 
 export interface HeroControlsProps {
-  total: number;
+  movies: Movie[];
   activeIndex: number;
   isPaused: boolean;
   cycleKey: number;
@@ -12,8 +15,30 @@ export interface HeroControlsProps {
   onSelect: (index: number) => void;
 }
 
+/** Autoplay progress fill for the active slide's indicator. */
+const ProgressFill: React.FC<{ cycleKey: number; isPaused: boolean; reduced: boolean }> = ({
+  cycleKey,
+  isPaused,
+  reduced,
+}) => (
+  <span
+    key={`progress-fill-${cycleKey}`}
+    className="absolute inset-0 bg-brand rounded-full origin-left"
+    style={{
+      animation: reduced ? 'none' : 'progressBarFill 6s linear forwards',
+      animationPlayState: isPaused ? 'paused' : 'running',
+      transform: reduced ? 'scaleX(1)' : undefined,
+    }}
+    aria-hidden="true"
+  />
+);
+
+/**
+ * Slide pickers: poster thumbnails bottom-right on md+ (as on streaming services),
+ * compact dots on phones.
+ */
 export const HeroControls: React.FC<HeroControlsProps> = ({
-  total,
+  movies,
   activeIndex,
   isPaused,
   cycleKey,
@@ -22,77 +47,95 @@ export const HeroControls: React.FC<HeroControlsProps> = ({
   onNext,
   onSelect,
 }) => {
+  const total = movies.length;
   if (total <= 1) return null;
 
+  const arrowClass =
+    'flex items-center justify-center w-9 h-9 rounded-full bg-black/40 hover:bg-black/70 text-white/80 hover:text-white border border-white/15 backdrop-blur-md transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand';
+
   return (
-    <>
-      {/* 1. Prev & Next Circular Arrow Buttons (Vertically centered) */}
-      <button
-        type="button"
-        onClick={onPrev}
-        aria-label="Previous slide"
-        className="hidden md:flex absolute left-4 lg:left-8 top-1/2 -translate-y-1/2 z-30 w-11 h-11 lg:w-12 lg:h-12 rounded-full bg-[#070a1f]/50 hover:bg-[#070a1f]/85 text-white/80 hover:text-white border border-white/15 backdrop-blur-md items-center justify-center transition-all duration-200 hover:scale-110 active:scale-95 shadow-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-      >
-        <ChevronLeft className="w-5 h-5 lg:w-6 lg:h-6 -translate-x-0.5" />
-      </button>
-
-      <button
-        type="button"
-        onClick={onNext}
-        aria-label="Next slide"
-        className="hidden md:flex absolute right-4 lg:right-8 top-1/2 -translate-y-1/2 z-30 w-11 h-11 lg:w-12 lg:h-12 rounded-full bg-[#070a1f]/50 hover:bg-[#070a1f]/85 text-white/80 hover:text-white border border-white/15 backdrop-blur-md items-center justify-center transition-all duration-200 hover:scale-110 active:scale-95 shadow-xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-      >
-        <ChevronRight className="w-5 h-5 lg:w-6 lg:h-6 translate-x-0.5" />
-      </button>
-
-      {/* 2. Progress Dots: Placed snugly beneath hero content */}
-      <div className="absolute inset-x-0 bottom-4 sm:bottom-5 pointer-events-none z-30">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex justify-center">
-          <nav
-            aria-label="Carousel pagination"
-            className="pointer-events-auto flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/50 backdrop-blur-md border border-white/10 shadow-lg"
-          >
-            {Array.from({ length: total }).map((_, idx) => {
-              const isActive = idx === activeIndex;
-
-              return (
-                <button
-                  key={`dot-${idx}`}
-                  type="button"
-                  onClick={() => onSelect(idx)}
-                  aria-label={`Go to slide ${idx + 1}`}
-                  aria-current={isActive ? 'true' : undefined}
-                  className="group relative py-1 px-0.5 cursor-pointer flex items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded-full"
+    <div className="absolute inset-x-0 bottom-5 z-30 pointer-events-none">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex justify-center md:justify-end">
+        {/* md+: thumbnails */}
+        <nav
+          aria-label="Chọn phim nổi bật"
+          className="hidden md:flex pointer-events-auto items-center gap-2.5"
+        >
+          <button type="button" onClick={onPrev} aria-label="Phim trước" className={arrowClass}>
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+          {movies.map((movie, idx) => {
+            const isActive = idx === activeIndex;
+            return (
+              <button
+                key={movie.id}
+                type="button"
+                onClick={() => onSelect(idx)}
+                aria-label={`Xem ${movie.title}`}
+                aria-current={isActive ? 'true' : undefined}
+                className="group flex flex-col items-center gap-1.5 cursor-pointer focus-visible:outline-none"
+              >
+                <span
+                  className={cn(
+                    'block w-12 lg:w-14 aspect-[2/3] rounded-md overflow-hidden border transition-all duration-300 group-focus-visible:ring-2 group-focus-visible:ring-brand',
+                    isActive
+                      ? 'border-white/80 opacity-100 scale-105 shadow-lg shadow-black/60'
+                      : 'border-white/15 opacity-55 group-hover:opacity-90'
+                  )}
                 >
-                  <span
-                    className={`relative h-1.5 sm:h-2 rounded-full overflow-hidden transition-all duration-300 block ${
-                      isActive
-                        ? 'w-6 sm:w-8 bg-white/20'
-                        : 'w-1.5 sm:w-2 bg-white/35 group-hover:bg-white/70'
-                    }`}
-                  >
-                    {isActive && (
-                      <span
-                        key={`progress-fill-${cycleKey}`}
-                        className="absolute inset-0 bg-brand rounded-full origin-left"
-                        style={{
-                          animation: prefersReducedMotion
-                            ? 'none'
-                            : 'progressBarFill 6s linear forwards',
-                          animationPlayState: isPaused ? 'paused' : 'running',
-                          transform: prefersReducedMotion ? 'scaleX(1)' : undefined,
-                        }}
-                        aria-hidden="true"
-                      />
-                    )}
-                  </span>
-                </button>
-              );
-            })}
-          </nav>
-        </div>
+                  {movie.posterUrl ? (
+                    <img src={tmdbImage(movie.posterUrl, 'w92')} alt="" loading="lazy" className="w-full h-full object-cover" />
+                  ) : (
+                    <span className="w-full h-full flex items-center justify-center bg-white/5">
+                      <Film className="w-4 h-4 text-white/30" />
+                    </span>
+                  )}
+                </span>
+                <span className="relative block w-full h-0.5 rounded-full overflow-hidden bg-white/15">
+                  {isActive && (
+                    <ProgressFill cycleKey={cycleKey} isPaused={isPaused} reduced={prefersReducedMotion} />
+                  )}
+                </span>
+              </button>
+            );
+          })}
+          <button type="button" onClick={onNext} aria-label="Phim tiếp theo" className={arrowClass}>
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </nav>
+
+        {/* Phones: dots */}
+        <nav
+          aria-label="Chọn phim nổi bật"
+          className="md:hidden pointer-events-auto flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/50 backdrop-blur-md border border-white/10"
+        >
+          {movies.map((movie, idx) => {
+            const isActive = idx === activeIndex;
+            return (
+              <button
+                key={movie.id}
+                type="button"
+                onClick={() => onSelect(idx)}
+                aria-label={`Xem ${movie.title}`}
+                aria-current={isActive ? 'true' : undefined}
+                className="relative py-1 px-0.5 cursor-pointer"
+              >
+                <span
+                  className={cn(
+                    'relative block h-1.5 rounded-full overflow-hidden transition-all duration-300',
+                    isActive ? 'w-6 bg-white/20' : 'w-1.5 bg-white/35'
+                  )}
+                >
+                  {isActive && (
+                    <ProgressFill cycleKey={cycleKey} isPaused={isPaused} reduced={prefersReducedMotion} />
+                  )}
+                </span>
+              </button>
+            );
+          })}
+        </nav>
       </div>
-    </>
+    </div>
   );
 };
 

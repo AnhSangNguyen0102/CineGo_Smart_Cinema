@@ -60,7 +60,7 @@ export const TrailerModal: React.FC<TrailerModalProps> = ({
             type="button"
             onClick={onClose}
             className="p-2 min-w-[40px] min-h-[40px] flex items-center justify-center text-cinema-muted hover:text-white rounded-btn hover:bg-cinema-hover transition-colors"
-            aria-label="Close trailer modal"
+            aria-label="Đóng trailer"
           >
             <X className="w-5 h-5" />
           </button>

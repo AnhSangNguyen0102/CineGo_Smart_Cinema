@@ -16,6 +16,7 @@ export const LoginPage: React.FC = () => {
   const storeLogin = useAuthStore((state) => state.login);
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const currentUser = useAuthStore((state) => state.user);
+  const user = useAuthStore((state) => state.user);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -34,7 +35,9 @@ export const LoginPage: React.FC = () => {
     !rawRedirect.startsWith('/login') &&
     !rawRedirect.startsWith('/register')
       ? rawRedirect
-      : null;
+      : user?.role === 'staff'
+        ? '/staff/check-in'
+        : '/';
 
   // If already logged in, navigate away
   React.useEffect(() => {
@@ -48,15 +51,15 @@ export const LoginPage: React.FC = () => {
 
     const cleanEmail = email.trim();
     if (!cleanEmail) {
-      errors.email = 'Email address is required.';
+      errors.email = 'Vui lòng nhập email.';
     } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      errors.email = 'Please enter a valid email address.';
+      errors.email = 'Email không hợp lệ.';
     }
 
     if (!password) {
-      errors.password = 'Password is required.';
+      errors.password = 'Vui lòng nhập mật khẩu.';
     } else if (password.length > 128) {
-      errors.password = 'Password cannot exceed 128 characters.';
+      errors.password = 'Mật khẩu tối đa 128 ký tự.';
     }
 
     setFieldErrors(errors);
@@ -85,9 +88,11 @@ export const LoginPage: React.FC = () => {
 
       // Map backend error messages to friendly UI messages
       if (message.includes('Invalid email or password')) {
-        setServerError('Incorrect email or password. Please verify your credentials.');
+        setServerError('Email hoặc mật khẩu không đúng.');
       } else if (message.includes('Too many failed attempts')) {
-        setServerError('Account locked: 5 consecutive failed attempts. Please wait 15 minutes before trying again.');
+        setServerError(
+          'Tài khoản tạm khoá do đăng nhập sai 5 lần liên tiếp. Vui lòng thử lại sau 15 phút.'
+        );
       } else {
         setServerError(message);
       }
@@ -110,21 +115,24 @@ export const LoginPage: React.FC = () => {
         <div className="w-full max-w-md rounded-card bg-cinema-card/85 border border-cinema-border/90 backdrop-blur-xl p-6 sm:p-8 shadow-2xl shadow-black/80">
           {/* Header */}
           <div className="text-center mb-6">
-            <Link to="/" className="inline-block mb-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded-btn">
+            <Link
+              to="/"
+              className="inline-block mb-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded-btn"
+            >
               <CineGoLogo className="h-10 w-auto mx-auto" />
             </Link>
             <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-              Sign In
+              Đăng nhập
             </h1>
             <p className="text-xs sm:text-sm text-cinema-muted mt-1">
-              Sign in to manage your bookings and movie tickets.
+              Đăng nhập để quản lý đơn đặt và vé xem phim của bạn.
             </p>
           </div>
 
           {/* Registration success notice if arrived from register */}
           {searchParams.get('registered') === '1' && (
             <div className="mb-5 p-3.5 rounded-btn bg-green-500/10 border border-green-500/30 text-green-300 text-xs sm:text-sm">
-              Account created successfully! Please sign in with your credentials.
+              Tạo tài khoản thành công! Vui lòng đăng nhập.
             </div>
           )}
 
@@ -150,8 +158,11 @@ export const LoginPage: React.FC = () => {
           <form onSubmit={handleSubmit} noValidate className="space-y-4">
             {/* Email Field */}
             <div>
-              <label htmlFor="login-email" className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
-                Email Address
+              <label
+                htmlFor="login-email"
+                className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5"
+              >
+                Email
               </label>
               <div className="relative">
                 <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-cinema-muted">
@@ -165,7 +176,8 @@ export const LoginPage: React.FC = () => {
                   value={email}
                   onChange={(e) => {
                     setEmail(e.target.value);
-                    if (fieldErrors.email) setFieldErrors((prev) => ({ ...prev, email: undefined }));
+                    if (fieldErrors.email)
+                      setFieldErrors((prev) => ({ ...prev, email: undefined }));
                   }}
                   placeholder="your.email@example.com"
                   className={`w-full pl-10 pr-4 py-2.5 rounded-btn bg-[#070a1f]/70 border text-sm text-white placeholder-cinema-muted/50 focus:outline-none focus:ring-2 transition-all ${
@@ -182,8 +194,11 @@ export const LoginPage: React.FC = () => {
 
             {/* Password Field */}
             <div>
-              <label htmlFor="login-password" className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
-                Password
+              <label
+                htmlFor="login-password"
+                className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5"
+              >
+                Mật khẩu
               </label>
               <div className="relative">
                 <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-cinema-muted">
@@ -197,7 +212,8 @@ export const LoginPage: React.FC = () => {
                   value={password}
                   onChange={(e) => {
                     setPassword(e.target.value);
-                    if (fieldErrors.password) setFieldErrors((prev) => ({ ...prev, password: undefined }));
+                    if (fieldErrors.password)
+                      setFieldErrors((prev) => ({ ...prev, password: undefined }));
                   }}
                   placeholder="••••••••"
                   className={`w-full pl-10 pr-11 py-2.5 rounded-btn bg-[#070a1f]/70 border text-sm text-white placeholder-cinema-muted/50 focus:outline-none focus:ring-2 transition-all ${
@@ -211,7 +227,7 @@ export const LoginPage: React.FC = () => {
                   tabIndex={-1}
                   onClick={() => setShowPassword(!showPassword)}
                   className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-cinema-muted hover:text-white transition-colors cursor-pointer"
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -238,12 +254,12 @@ export const LoginPage: React.FC = () => {
               {isLoading ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Signing in...</span>
+                  <span>Đang đăng nhập...</span>
                 </>
               ) : (
                 <>
                   <LogIn className="w-4 h-4" />
-                  <span>Sign In</span>
+                  <span>Đăng nhập</span>
                 </>
               )}
             </button>
@@ -251,12 +267,12 @@ export const LoginPage: React.FC = () => {
 
           {/* Footer Link to Register */}
           <div className="mt-6 pt-5 border-t border-white/10 text-center text-xs text-cinema-muted">
-            Don't have an account?{' '}
+            Chưa có tài khoản?{' '}
             <Link
               to={`/register${location.search}`}
               className="text-brand hover:text-brand-300 font-semibold underline underline-offset-2 transition-colors"
             >
-              Sign Up
+              Đăng ký
             </Link>
           </div>
         </div>

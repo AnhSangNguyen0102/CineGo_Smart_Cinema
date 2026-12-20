@@ -16,6 +16,10 @@ export interface MovieOut {
   trailer_url: string | null;
   poster_url: string | null;
   status: MovieStatus;
+  /** Optional extras: rendered only when the API provides them. */
+  backdrop_url?: string | null;
+  release_date?: string | null;
+  vote_average?: number | null;
 }
 
 /**
@@ -39,6 +43,8 @@ export interface Movie {
   casts: string | null;
   castList: string[];
   genre: string | null;
+  /** Vietnamese display label for `genre` (the raw value stays the filter key). */
+  genreLabel: string | null;
   durationMinutes: number;
   durationFormatted: string;
   language: string | null;
@@ -48,6 +54,10 @@ export interface Movie {
   trailerEmbedUrl: string | null;
   posterUrl: string | null;
   backdropUrl?: string | null;
+  /** ISO date (YYYY-MM-DD) of the theatrical release, when known. */
+  releaseDate?: string | null;
+  /** Audience score out of 10, when known. */
+  rating?: number | null;
   heroImageUrl: string | null;
   durationMin?: number;
   status: MovieStatus;
@@ -82,24 +92,49 @@ export interface CinemaOut {
 }
 
 /**
- * Format duration minutes into "Xh Ym" or "Xm".
+ * Format duration minutes the way Vietnamese cinemas list it: "125 phút".
  */
 export function formatDuration(minutes: number): string {
-  if (!minutes || minutes <= 0) return 'TBA';
-  const hours = Math.floor(minutes / 60);
-  const mins = minutes % 60;
-  if (hours > 0 && mins > 0) return `${hours}h ${mins}m`;
-  if (hours > 0) return `${hours}h`;
-  return `${mins}m`;
+  if (!minutes || minutes <= 0) return 'Đang cập nhật';
+  return `${minutes} phút`;
+}
+
+/** TMDB genre names (English) → Vietnamese labels. Unknown genres pass through. */
+const GENRE_LABELS_VI: Record<string, string> = {
+  action: 'Hành động',
+  adventure: 'Phiêu lưu',
+  animation: 'Hoạt hình',
+  comedy: 'Hài',
+  crime: 'Hình sự',
+  documentary: 'Tài liệu',
+  drama: 'Chính kịch',
+  family: 'Gia đình',
+  fantasy: 'Giả tưởng',
+  history: 'Lịch sử',
+  horror: 'Kinh dị',
+  music: 'Âm nhạc',
+  mystery: 'Bí ẩn',
+  romance: 'Lãng mạn',
+  'science fiction': 'Khoa học viễn tưởng',
+  'tv movie': 'Phim truyền hình',
+  thriller: 'Giật gân',
+  war: 'Chiến tranh',
+  western: 'Miền Tây',
+};
+
+export function formatGenre(genre: string | null): string | null {
+  if (!genre) return null;
+  const trimmed = genre.trim();
+  return GENRE_LABELS_VI[trimmed.toLowerCase()] ?? trimmed;
 }
 
 /**
- * Convert ISO language code to human-readable label via Intl.DisplayNames.
+ * Convert ISO language code to a Vietnamese label via Intl.DisplayNames ("Tiếng Anh").
  */
 export function formatLanguage(code: string | null): string {
-  if (!code) return 'Standard';
+  if (!code) return 'Chưa rõ';
   try {
-    const displayNames = new Intl.DisplayNames(['en'], { type: 'language' });
+    const displayNames = new Intl.DisplayNames(['vi'], { type: 'language' });
     const name = displayNames.of(code);
     return name ? name.charAt(0).toUpperCase() + name.slice(1) : code.toUpperCase();
   } catch {
@@ -163,12 +198,13 @@ export function mapMovieOutToMovie(raw: MovieOut): Movie {
 
   return {
     id: raw.id,
-    title: raw.title || 'Untitled Movie',
+    title: raw.title || 'Chưa có tên',
     description: raw.description,
     director: raw.director,
     casts: raw.casts,
     castList,
     genre: raw.genre ? raw.genre.trim() : null,
+    genreLabel: formatGenre(raw.genre),
     durationMinutes: raw.duration_minutes || 0,
     durationFormatted: formatDuration(raw.duration_minutes),
     language: raw.language,
@@ -177,9 +213,23 @@ export function mapMovieOutToMovie(raw: MovieOut): Movie {
     trailerUrl: raw.trailer_url,
     trailerEmbedUrl,
     posterUrl: raw.poster_url,
-    backdropUrl: (raw as any).backdrop_url || (raw as any).backdropUrl || null,
+    backdropUrl: raw.backdrop_url || null,
+    releaseDate: raw.release_date || null,
+    rating: typeof raw.vote_average === 'number' && raw.vote_average > 0 ? raw.vote_average : null,
     heroImageUrl,
     durationMin: raw.duration_minutes || 0,
     status: raw.status,
   };
+}
+
+/**
+ * Widescreen image candidates for a movie, best first: the provider backdrop, then the
+ * trailer's full-HD YouTube frame. Callers fall back to a blurred poster when all fail.
+ */
+export function getWidescreenImageCandidates(movie: Movie): string[] {
+  const candidates: string[] = [];
+  if (movie.backdropUrl) candidates.push(movie.backdropUrl);
+  const thumb = getYouTubeThumbnailUrl(movie.trailerUrl);
+  if (thumb) candidates.push(thumb.replace('/mqdefault.jpg', '/maxresdefault.jpg'));
+  return candidates;
 }

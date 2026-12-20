@@ -22,6 +22,7 @@ import AdminFoodPage from '../pages/admin/AdminFoodPage';
 import AdminOrdersPage from '../pages/admin/AdminOrdersPage';
 import AdminUsersPage from '../pages/admin/AdminUsersPage';
 import ProtectedRoute from '../components/auth/ProtectedRoute';
+import RoleRoute from '../components/auth/RoleRoute';
 import AuthInitializer from '../components/auth/AuthInitializer';
 import ScrollToHash from './ScrollToHash';
 

@@ -31,6 +31,8 @@ from app.schemas import (
     OrderOut,
     PaymentOut,
     PaymentRequest,
+    VoucherPreviewOut,
+    VoucherPreviewRequest,
 )
 from app.security import sign_ticket
 
@@ -104,6 +106,37 @@ def _order_response(db: Session, order: Order) -> OrderOut:
     )
 
 
+def _voucher_discount(voucher: Voucher | None, subtotal: Decimal, now: datetime) -> Decimal | None:
+    """Discount the voucher gives on `subtotal`, or None when it cannot be used right now."""
+    if (
+        voucher is None
+        or voucher.status != "active"
+        or (voucher.starts_at is not None and voucher.starts_at > now)
+        or (voucher.ends_at is not None and voucher.ends_at < now)
+        or (voucher.usage_limit is not None and voucher.usage_count >= voucher.usage_limit)
+        or subtotal < voucher.min_order
+    ):
+        return None
+    if voucher.voucher_type == "percent":
+        discount = subtotal * voucher.value / Decimal("100")
+        if voucher.max_discount:
+            discount = min(discount, voucher.max_discount)
+    else:
+        discount = voucher.value
+    return min(discount, subtotal)
+
+
+@router.post("/vouchers/preview", response_model=VoucherPreviewOut)
+def preview_voucher(payload: VoucherPreviewRequest, user: CustomerUser, db: DbSession) -> VoucherPreviewOut:
+    """Check a voucher against a cart subtotal before ordering. The order recomputes it server-side."""
+    code = payload.code.strip().upper()
+    voucher = db.scalar(select(Voucher).where(Voucher.code == code))
+    discount = _voucher_discount(voucher, payload.subtotal, datetime.now(timezone.utc))
+    if voucher is None or discount is None:
+        raise HTTPException(status_code=422, detail="Voucher is invalid or not applicable")
+    return VoucherPreviewOut(code=voucher.code, voucher_type=voucher.voucher_type, discount=discount)
+
+
 @router.post("/orders", response_model=OrderOut, status_code=status.HTTP_201_CREATED)
 def create_order(payload: OrderCreateRequest, user: CustomerUser, db: DbSession) -> OrderOut:
     now = datetime.now(timezone.utc)
@@ -166,22 +199,10 @@ def create_order(payload: OrderCreateRequest, user: CustomerUser, db: DbSession)
         voucher = db.scalar(
             select(Voucher).where(Voucher.code == payload.voucher_code.strip().upper()).with_for_update()
         )
-        if (
-            voucher is None
-            or voucher.status != "active"
-            or (voucher.starts_at is not None and voucher.starts_at > now)
-            or (voucher.ends_at is not None and voucher.ends_at < now)
-            or (voucher.usage_limit is not None and voucher.usage_count >= voucher.usage_limit)
-            or subtotal < voucher.min_order
-        ):
+        voucher_discount = _voucher_discount(voucher, subtotal, now)
+        if voucher_discount is None:
             raise HTTPException(status_code=422, detail="Voucher is invalid or not applicable")
-        if voucher.voucher_type == "percent":
-            discount = subtotal * voucher.value / Decimal("100")
-            if voucher.max_discount:
-                discount = min(discount, voucher.max_discount)
-        else:
-            discount = voucher.value
-        discount = min(discount, subtotal)
+        discount = voucher_discount
 
     order = Order(
         order_code=f"CG{secrets.token_hex(8).upper()}",

@@ -10,8 +10,12 @@ import {
 } from '../types/movie';
 import { MOCK_MOVIES } from '../data/mockMovies';
 
+/** Server-side sort keys accepted by GET /movies. */
+export type MovieSortKey = 'title' | '-title' | 'duration' | '-duration' | 'newest';
+
 export interface FetchMoviesParams {
   q?: string;
+  sort?: MovieSortKey;
   genre?: string;
   language?: string;
   status?: MovieStatus;
@@ -66,6 +70,21 @@ function filterMockMovies(params: FetchMoviesParams): FetchMoviesResult {
     const lang = params.language.trim().toLowerCase();
     list = list.filter((m) => m.language?.toLowerCase() === lang);
   }
+  const sort = params.sort ?? 'title';
+  list.sort((a, b) => {
+    switch (sort) {
+      case '-title':
+        return b.title.localeCompare(a.title);
+      case 'duration':
+        return a.duration_minutes - b.duration_minutes;
+      case '-duration':
+        return b.duration_minutes - a.duration_minutes;
+      case 'newest':
+        return 0;
+      default:
+        return a.title.localeCompare(b.title);
+    }
+  });
 
   const page = params.page || 1;
   const pageSize = params.pageSize || 20;
@@ -110,6 +129,9 @@ export async function getMovies(params: FetchMoviesParams = {}): Promise<FetchMo
     }
     if (params.status) {
       queryParams.status = params.status;
+    }
+    if (params.sort) {
+      queryParams.sort = params.sort;
     }
 
     const { data } = await apiClient.get<MoviePageResponse>('/movies', {

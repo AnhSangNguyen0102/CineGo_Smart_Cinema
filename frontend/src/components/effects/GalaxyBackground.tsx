@@ -68,14 +68,10 @@ export const GalaxyBackground: React.FC<GalaxyBackgroundProps> = ({
       <div
         style={{
           position: 'absolute',
-          top: '-20%',
-          left: '-20%',
-          width: '140%',
-          height: '140%',
-          transform: 'rotate(-28deg)',
+          inset: 0,
+          // No CSS blur: a blurred layer this big is re-rasterised on every frame and made scrolling choppy.
           background:
-            'radial-gradient(ellipse at 50% 50%, rgba(139, 92, 246, 0.12) 0%, rgba(59, 130, 246, 0.10) 25%, rgba(236, 72, 153, 0.06) 45%, transparent 70%)',
-          filter: 'blur(70px)',
+            'linear-gradient(152deg, transparent 15%, rgba(139, 92, 246, 0.07) 38%, rgba(59, 130, 246, 0.07) 52%, rgba(236, 72, 153, 0.045) 66%, transparent 85%)',
           opacity: 0.85 * nebulaOpacity,
           pointerEvents: 'none',
         }}
@@ -92,7 +88,6 @@ export const GalaxyBackground: React.FC<GalaxyBackgroundProps> = ({
           borderRadius: '50%',
           background:
             'radial-gradient(circle, rgba(147, 51, 234, 0.15) 0%, rgba(236, 72, 153, 0.08) 45%, transparent 70%)',
-          filter: 'blur(90px)',
           opacity: nebulaOpacity,
           animation: prefersReducedMotion ? 'none' : 'nebulaDrift1 48s ease-in-out infinite',
           willChange: prefersReducedMotion ? 'auto' : 'transform',
@@ -110,7 +105,6 @@ export const GalaxyBackground: React.FC<GalaxyBackgroundProps> = ({
           borderRadius: '50%',
           background:
             'radial-gradient(circle, rgba(59, 130, 246, 0.14) 0%, rgba(20, 184, 166, 0.09) 45%, transparent 70%)',
-          filter: 'blur(95px)',
           opacity: nebulaOpacity,
           animation: prefersReducedMotion ? 'none' : 'nebulaDrift2 55s ease-in-out infinite',
           willChange: prefersReducedMotion ? 'auto' : 'transform',
@@ -120,13 +114,11 @@ export const GalaxyBackground: React.FC<GalaxyBackgroundProps> = ({
       {/* 5. Readability Protection Shield: Subtly darkens hero text area (upper-left) */}
       <div
         style={{
+          // Covers the whole screen and fades out well before the edges, so it never leaves a hard seam
           position: 'absolute',
-          top: '0',
-          left: '0',
-          width: '65vw',
-          height: '80vh',
+          inset: 0,
           background:
-            'radial-gradient(ellipse at 25% 40%, rgba(7, 9, 19, 0.65) 0%, rgba(7, 9, 19, 0.35) 55%, transparent 80%)',
+            'radial-gradient(ellipse 48% 55% at 18% 32%, rgba(7, 9, 19, 0.65) 0%, rgba(7, 9, 19, 0.35) 55%, transparent 100%)',
           pointerEvents: 'none',
         }}
       />

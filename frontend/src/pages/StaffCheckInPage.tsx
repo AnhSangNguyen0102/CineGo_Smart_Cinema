@@ -1,438 +1,355 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import React, { useCallback, useRef, useState } from 'react';
+import { useMutation } from '@tanstack/react-query';
 import {
-  QrCode,
+  AlertTriangle,
   Camera,
   CameraOff,
   CheckCircle2,
-  AlertTriangle,
-  XCircle,
-  Loader2,
-  Ticket,
   Clock,
-  Armchair,
-  Film,
-  History,
+  Keyboard,
+  Loader2,
+  ScanLine,
+  XCircle,
 } from 'lucide-react';
 import Navbar from '../components/layout/Navbar';
-import Footer from '../components/layout/Footer';
-import AmbientEffects from '../components/effects/AmbientEffects';
-import { checkInTicket, CheckInResponse, listStaffShowtimes } from '../api/tickets';
-import { ShowtimeOut } from '../types/movie';
-import { formatVietnamDateTime } from '../utils/formatters';
+import QrScanner from '../components/staff/QrScanner';
+import { seatTypeLabel } from '../components/booking/seatTypes';
+import { checkInTicket, CheckInResult, describeCheckInError } from '../api/staff';
+import { useAuthStore } from '../store/authStore';
+import {
+  formatHallName,
+  formatVietnamDateTime,
+  formatVietnamTicketDate,
+} from '../utils/formatters';
+import { cn } from '../utils/cn';
 
-interface ScanOutcome {
-  id: string;
-  scannedAt: string;
-  tokenPreview: string;
-  outcome: 'checked_in' | 'already_used' | 'error';
-  data?: CheckInResponse;
-  errorMessage?: string;
+type Outcome =
+  | { kind: 'ok'; data: CheckInResult; at: number }
+  | { kind: 'used'; data: CheckInResult; at: number }
+  | { kind: 'error'; message: string; input: string; at: number };
+
+/** The same code read again within this window is ignored (the camera sees it many times a second). */
+const REPEAT_SCAN_MS = 4000;
+/** Pause decoding after a result so staff can read it before the next guest. */
+const RESULT_HOLD_MS = 1500;
+/** Warn when the show starts later than this. */
+const EARLY_WARNING_MIN = 30;
+
+function minutesUntil(iso: string, now = Date.now()) {
+  return Math.round((new Date(iso).getTime() - now) / 60000);
 }
 
 export const StaffCheckInPage: React.FC = () => {
-  const [selectedShowtimeId, setSelectedShowtimeId] = useState<string>('');
-  const [qrTokenInput, setQrTokenInput] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [latestOutcome, setLatestOutcome] = useState<ScanOutcome | null>(null);
-  const [scanHistory, setScanHistory] = useState<ScanOutcome[]>([]);
+  const user = useAuthStore((s) => s.user);
+  const [cameraOn, setCameraOn] = useState(false);
+  const [manualCode, setManualCode] = useState('');
+  const [current, setCurrent] = useState<Outcome | null>(null);
+  const [history, setHistory] = useState<Outcome[]>([]);
+  const [holding, setHolding] = useState(false);
+  const lastScan = useRef<{ text: string; at: number } | null>(null);
+  const holdTimer = useRef<number>();
 
-  const [cameraActive, setCameraActive] = useState(false);
-  const [cameraError, setCameraError] = useState<string | null>(null);
-  const scannerRef = useRef<any>(null);
-  const lastScannedRef = useRef<{ token: string; ts: number }>({ token: '', ts: 0 });
+  const record = (outcome: Outcome) => {
+    setCurrent(outcome);
+    setHistory((h) => [outcome, ...h].slice(0, 20));
+    setHolding(true);
+    window.clearTimeout(holdTimer.current);
+    holdTimer.current = window.setTimeout(() => setHolding(false), RESULT_HOLD_MS);
+    if (outcome.kind !== 'ok') navigator.vibrate?.(200);
+  };
 
-  const { data: showtimes = [], isLoading: isShowtimesLoading } = useQuery<ShowtimeOut[]>({
-    queryKey: ['staff-showtimes'],
-    queryFn: listStaffShowtimes,
+  const mutation = useMutation({
+    mutationFn: (input: string) => checkInTicket(input),
+    onSuccess: (data) =>
+      record({ kind: data.result === 'checked_in' ? 'ok' : 'used', data, at: Date.now() }),
+    onError: (err, input) =>
+      record({ kind: 'error', message: describeCheckInError(err), input, at: Date.now() }),
   });
 
-  const performCheckIn = async (rawToken: string) => {
-    const token = rawToken.trim();
-    if (!token) return;
+  const submit = useCallback(
+    (input: string) => {
+      const value = input.trim();
+      if (!value || mutation.isPending) return;
+      mutation.mutate(value);
+    },
+    [mutation]
+  );
 
-    setIsSubmitting(true);
-    const scannedAt = new Date().toISOString();
-    const tokenPreview = token.length > 20 ? `${token.slice(0, 10)}...${token.slice(-8)}` : token;
+  const handleScan = useCallback(
+    (text: string) => {
+      const now = Date.now();
+      if (
+        lastScan.current &&
+        lastScan.current.text === text &&
+        now - lastScan.current.at < REPEAT_SCAN_MS
+      )
+        return;
+      lastScan.current = { text, at: now };
+      submit(text);
+    },
+    [submit]
+  );
 
-    try {
-      const res = await checkInTicket(token, selectedShowtimeId || undefined);
-      const item: ScanOutcome = {
-        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        scannedAt,
-        tokenPreview,
-        outcome: res.result,
-        data: res,
-      };
-      setLatestOutcome(item);
-      setScanHistory((prev) => [item, ...prev.slice(0, 19)]);
-      setQrTokenInput('');
-    } catch (err: any) {
-      const detail =
-        err?.response?.data?.detail ||
-        err?.message ||
-        'Mã QR không hợp lệ hoặc không thể soát vé.';
-      const item: ScanOutcome = {
-        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        scannedAt,
-        tokenPreview,
-        outcome: 'error',
-        errorMessage: detail,
-      };
-      setLatestOutcome(item);
-      setScanHistory((prev) => [item, ...prev.slice(0, 19)]);
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const handleManualSubmit = (e: React.FormEvent) => {
+  const handleManual = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!qrTokenInput.trim() || isSubmitting) return;
-    performCheckIn(qrTokenInput);
+    submit(manualCode);
+    setManualCode('');
   };
 
-  useEffect(() => {
-    let cancelled = false;
-
-    const stopScanner = async () => {
-      if (scannerRef.current) {
-        try {
-          if (scannerRef.current.isScanning) {
-            await scannerRef.current.stop();
-          }
-          await scannerRef.current.clear();
-        } catch {
-          // Ignore cleanup errors
-        }
-        scannerRef.current = null;
-      }
-    };
-
-    if (!cameraActive) {
-      stopScanner();
-      return;
-    }
-
-    (async () => {
-      setCameraError(null);
-      try {
-        const mod = await import('html5-qrcode');
-        if (cancelled) return;
-        const Html5QrcodeCtor = mod.Html5Qrcode;
-        const scanner = new Html5QrcodeCtor('cinego-qr-reader');
-        scannerRef.current = scanner;
-        await scanner.start(
-          { facingMode: 'environment' },
-          { fps: 10, qrbox: { width: 240, height: 240 } },
-          (decodedText: string) => {
-            const now = Date.now();
-            if (
-              lastScannedRef.current.token === decodedText &&
-              now - lastScannedRef.current.ts < 3000
-            ) {
-              return;
-            }
-            lastScannedRef.current = { token: decodedText, ts: now };
-            setQrTokenInput(decodedText);
-            performCheckIn(decodedText);
-          },
-          () => {
-            // Ignore frame decode misses
-          }
-        );
-      } catch (err: any) {
-        if (!cancelled) {
-          setCameraError(
-            err?.message ||
-              'Không thể truy cập camera thiết bị. Vui lòng cấp quyền camera hoặc nhập mã thủ công.'
-          );
-          setCameraActive(false);
-        }
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-      stopScanner();
-    };
-  }, [cameraActive]);
+  const admitted = history.filter((h) => h.kind === 'ok').length;
 
   return (
-    <div className="relative min-h-screen bg-transparent text-cinema-text flex flex-col overflow-x-clip">
-      <AmbientEffects
-        galaxy={{ nebulaOpacity: 0.85, starOpacity: 0.8 }}
-        shootingStars={{ count: 4, angle: 32 }}
-        cursorGlow={{ redOpacity: 0.07, indigoOpacity: 0.06, size: 500, easing: 0.08 }}
-      />
-
+    <div className="min-h-screen flex flex-col">
       <Navbar />
-
-      <main className="relative z-10 flex-1 mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8 py-10 space-y-6">
-        <div className="rounded-2xl border border-cinema-border bg-cinema-surface/85 backdrop-blur-xl p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <main className="relative z-10 flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <header className="mb-6 flex flex-wrap items-end justify-between gap-3">
           <div>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-3 py-1 text-xs font-bold uppercase tracking-wider text-emerald-300">
-              <QrCode className="h-3.5 w-3.5" />
-              Staff Gate Check-In
+            <span className="text-xs font-bold uppercase tracking-widest text-brand">
+              Nhân viên
             </span>
-            <h1 className="mt-2.5 text-2xl sm:text-3xl font-extrabold text-white">
-              Soát vé QR tại cổng rạp
-            </h1>
-            <p className="mt-1 text-sm text-cinema-muted">
-              Quét mã QR bằng camera hoặc nhập/dán mã QR để xác thực vé và ghi nhận check-in.
+            <h1 className="text-3xl font-extrabold text-white">Soát vé</h1>
+            <p className="text-sm text-cinema-muted mt-1">
+              Quét mã QR trên vé của khách, hoặc nhập mã vé nếu không quét được.
             </p>
           </div>
-
-          <div className="w-full md:w-80">
-            <label htmlFor="staff-showtime-select" className="block text-xs font-semibold text-cinema-muted mb-1.5">
-              Lọc theo suất chiếu (Tùy chọn)
-            </label>
-            <select
-              id="staff-showtime-select"
-              value={selectedShowtimeId}
-              onChange={(e) => setSelectedShowtimeId(e.target.value)}
-              disabled={isShowtimesLoading}
-              className="w-full rounded-xl border border-cinema-border bg-cinema-dark/85 px-3.5 py-2.5 text-sm text-white focus:border-brand focus:outline-none"
-            >
-              <option value="">Tất cả suất chiếu đang mở</option>
-              {showtimes.map((st) => (
-                <option key={st.id} value={st.id}>
-                  {st.movie_title} · {st.hall_name} ({formatVietnamDateTime(st.start_at)})
-                </option>
-              ))}
-            </select>
+          <div className="text-right text-xs text-cinema-muted">
+            <p>
+              Ca của <span className="font-semibold text-slate-200">{user?.full_name}</span>
+            </p>
+            <p>
+              Đã cho vào: <span className="font-bold text-emerald-300 text-sm">{admitted}</span>{' '}
+              khách
+            </p>
           </div>
-        </div>
+        </header>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* Left: Scanner + Manual Input */}
-          <div className="lg:col-span-6 space-y-5">
-            <div className="rounded-2xl border border-cinema-border bg-cinema-surface/85 backdrop-blur-xl p-6 space-y-5">
-              <div className="flex items-center justify-between gap-3">
-                <h2 className="text-lg font-bold text-white">Quét hoặc nhập mã QR</h2>
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)]">
+          {/* Scanner + manual entry */}
+          <section className="space-y-4">
+            <div className="rounded-2xl bg-[#0b0f24]/90 border border-white/10 p-4">
+              <div className="flex items-center justify-between mb-3">
+                <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                  <ScanLine className="w-4 h-4 text-brand" /> Quét QR
+                </h2>
                 <button
                   type="button"
-                  onClick={() => setCameraActive((v) => !v)}
-                  className={`inline-flex items-center gap-2 rounded-btn px-3.5 py-2 text-xs font-bold transition ${
-                    cameraActive
-                      ? 'bg-red-500/20 border border-red-500/40 text-red-200 hover:bg-red-500/30'
-                      : 'bg-cinema-cardElevated border border-cinema-border text-white hover:border-brand'
-                  }`}
+                  onClick={() => setCameraOn((v) => !v)}
+                  className={cn(
+                    'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors cursor-pointer',
+                    cameraOn
+                      ? 'border-white/15 bg-white/5 text-slate-200 hover:bg-white/10'
+                      : 'border-brand bg-brand text-white hover:bg-brand/90'
+                  )}
                 >
-                  {cameraActive ? <CameraOff className="h-4 w-4" /> : <Camera className="h-4 w-4" />}
-                  {cameraActive ? 'Tắt Camera' : 'Bật Camera Quét QR'}
+                  {cameraOn ? (
+                    <CameraOff className="w-3.5 h-3.5" />
+                  ) : (
+                    <Camera className="w-3.5 h-3.5" />
+                  )}
+                  {cameraOn ? 'Tắt camera' : 'Bật camera'}
                 </button>
               </div>
-
-              {cameraError && (
-                <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
-                  {cameraError}
-                </div>
+              {cameraOn ? (
+                <QrScanner onScan={handleScan} paused={holding || mutation.isPending} />
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setCameraOn(true)}
+                  className="aspect-square w-full rounded-2xl border border-dashed border-white/20 bg-white/[0.03] hover:bg-white/[0.06] flex flex-col items-center justify-center gap-3 text-cinema-muted transition-colors cursor-pointer"
+                >
+                  <Camera className="w-10 h-10" />
+                  <span className="text-sm">Bấm để bật camera và bắt đầu quét</span>
+                </button>
               )}
+            </div>
 
-              <div
-                id="cinego-qr-reader"
-                className={`overflow-hidden rounded-xl border border-cinema-border bg-cinema-dark/80 ${
-                  cameraActive ? 'min-h-[260px]' : 'hidden'
-                }`}
-              />
-
-              <form onSubmit={handleManualSubmit} className="space-y-3">
-                <label htmlFor="manual-qr-input" className="block text-xs font-semibold text-cinema-muted">
-                  Nhập / Quét máy đọc mã vạch (QR Token)
-                </label>
+            <form
+              onSubmit={handleManual}
+              className="rounded-2xl bg-[#0b0f24]/90 border border-white/10 p-4"
+            >
+              <label
+                htmlFor="manual-code"
+                className="text-sm font-bold text-white flex items-center gap-2 mb-3"
+              >
+                <Keyboard className="w-4 h-4 text-brand" /> Nhập mã vé
+              </label>
+              <div className="flex gap-2">
                 <input
-                  id="manual-qr-input"
-                  type="text"
-                  value={qrTokenInput}
-                  onChange={(e) => setQrTokenInput(e.target.value)}
-                  placeholder="Dán chuỗi qr_token của khách hàng..."
-                  className="w-full rounded-xl border border-cinema-border bg-cinema-dark/85 px-4 py-3 font-mono text-xs text-white placeholder:text-cinema-subtle focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/30"
+                  id="manual-code"
+                  value={manualCode}
+                  onChange={(e) => setManualCode(e.target.value)}
+                  placeholder="VD: TK56ECE589EC6FB1CA"
+                  autoComplete="off"
+                  spellCheck={false}
+                  className="flex-1 min-w-0 h-10 px-3 rounded-btn bg-white/5 border border-white/15 text-sm font-mono text-white placeholder:text-cinema-subtle focus:outline-none focus:border-brand"
                 />
                 <button
                   type="submit"
-                  disabled={isSubmitting || !qrTokenInput.trim()}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-btn bg-brand px-4 py-3 text-sm font-bold text-white shadow-lg shadow-brand/25 hover:bg-brand/90 disabled:opacity-60 transition"
+                  disabled={!manualCode.trim() || mutation.isPending}
+                  className="h-10 px-4 rounded-btn bg-brand text-white text-sm font-bold hover:bg-brand/90 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                 >
-                  {isSubmitting ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      Đang xác thực vé...
-                    </>
-                  ) : (
-                    <>
-                      <QrCode className="h-4 w-4" />
-                      Xác nhận Soát vé
-                    </>
-                  )}
+                  Soát vé
                 </button>
-              </form>
+              </div>
+              <p className="mt-2 text-[11px] text-cinema-muted">
+                Nhận cả mã vé in dưới QR lẫn chuỗi QR token (khi demo).
+              </p>
+            </form>
+          </section>
+
+          {/* Result + history */}
+          <section className="space-y-4">
+            <ResultPanel outcome={current} isPending={mutation.isPending} />
+
+            <div className="rounded-2xl bg-[#0b0f24]/90 border border-white/10 p-4">
+              <h2 className="text-sm font-bold text-white mb-3">Lượt quét trong ca</h2>
+              {history.length === 0 ? (
+                <p className="text-sm text-cinema-muted">Chưa có lượt quét nào.</p>
+              ) : (
+                <ul className="divide-y divide-white/5" aria-label="Lịch sử soát vé">
+                  {history.map((h) => (
+                    <li key={h.at} className="py-2 flex items-center gap-3 text-sm">
+                      {h.kind === 'ok' ? (
+                        <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                      ) : h.kind === 'used' ? (
+                        <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+                      ) : (
+                        <XCircle className="w-4 h-4 text-red-400 shrink-0" />
+                      )}
+                      <span className="flex-1 min-w-0 truncate text-slate-200">
+                        {h.kind === 'error'
+                          ? h.message
+                          : `${h.data.seat_label} · ${h.data.movie_title}`}
+                      </span>
+                      <span className="font-mono text-[11px] text-cinema-muted shrink-0">
+                        {h.kind === 'error' ? '' : h.data.ticket_code}
+                      </span>
+                      <span className="text-[11px] text-cinema-subtle tabular-nums shrink-0">
+                        {new Date(h.at).toLocaleTimeString('vi-VN', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                          second: '2-digit',
+                        })}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
-          </div>
+          </section>
+        </div>
+      </main>
+    </div>
+  );
+};
 
-          {/* Right: Outcome Status Card */}
-          <div className="lg:col-span-6 space-y-5">
-            {!latestOutcome ? (
-              <div className="h-full min-h-[280px] rounded-2xl border border-dashed border-cinema-border bg-cinema-surface/60 p-8 flex flex-col items-center justify-center text-center">
-                <QrCode className="h-12 w-12 text-cinema-subtle mb-3" />
-                <p className="text-base font-bold text-white">Sẵn sàng soát vé</p>
-                <p className="mt-1 text-sm text-cinema-muted max-w-sm">
-                  Kết quả xác thực vé hợp lệ, đã sử dụng hoặc sai suất chiếu sẽ hiển thị ngay tại đây.
-                </p>
-              </div>
-            ) : latestOutcome.outcome === 'checked_in' && latestOutcome.data ? (
-              <div
-                role="status"
-                className="rounded-2xl border-2 border-emerald-500/60 bg-emerald-950/40 backdrop-blur-xl p-6 space-y-4 shadow-xl"
-              >
-                <div className="flex items-center gap-3">
-                  <CheckCircle2 className="h-9 w-9 text-emerald-400 shrink-0" />
-                  <div>
-                    <span className="text-xs font-bold uppercase tracking-wider text-emerald-300">
-                      VÉ HỢP LỆ — CHECK-IN THÀNH CÔNG
-                    </span>
-                    <h3 className="text-2xl font-extrabold text-white">
-                      {latestOutcome.data.ticket_code}
-                    </h3>
-                  </div>
-                </div>
+const ResultPanel: React.FC<{ outcome: Outcome | null; isPending: boolean }> = ({
+  outcome,
+  isPending,
+}) => {
+  if (isPending) {
+    return (
+      <div className="rounded-2xl border border-white/10 bg-[#0b0f24]/90 p-8 flex items-center justify-center gap-3 text-slate-300">
+        <Loader2 className="w-5 h-5 animate-spin" /> Đang kiểm tra vé...
+      </div>
+    );
+  }
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl bg-black/30 p-4 text-sm">
-                  <div className="flex items-center gap-2 text-emerald-100">
-                    <Film className="h-4 w-4 text-emerald-400 shrink-0" />
-                    <span className="font-semibold">{latestOutcome.data.movie_title}</span>
-                  </div>
-                  <div className="flex items-center gap-2 text-emerald-100">
-                    <Armchair className="h-4 w-4 text-emerald-400 shrink-0" />
-                    <span>
-                      Ghế: <strong className="text-white">{latestOutcome.data.seat_label}</strong>
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2 text-emerald-100">
-                    <Clock className="h-4 w-4 text-emerald-400 shrink-0" />
-                    <span>Suất: {formatVietnamDateTime(latestOutcome.data.showtime_start)}</span>
-                  </div>
-                  <div className="flex items-center gap-2 text-emerald-100">
-                    <Ticket className="h-4 w-4 text-emerald-400 shrink-0" />
-                    <span>Check-in: {formatVietnamDateTime(latestOutcome.data.checked_in_at)}</span>
-                  </div>
-                </div>
-              </div>
-            ) : latestOutcome.outcome === 'already_used' && latestOutcome.data ? (
-              <div
-                role="status"
-                className="rounded-2xl border-2 border-amber-500/60 bg-amber-950/35 backdrop-blur-xl p-6 space-y-4 shadow-xl"
-              >
-                <div className="flex items-center gap-3">
-                  <AlertTriangle className="h-9 w-9 text-amber-400 shrink-0" />
-                  <div>
-                    <span className="text-xs font-bold uppercase tracking-wider text-amber-300">
-                      CẢNH BÁO — VÉ ĐÃ SỬ DỤNG TRƯỚC ĐÓ
-                    </span>
-                    <h3 className="text-2xl font-extrabold text-white">
-                      {latestOutcome.data.ticket_code}
-                    </h3>
-                  </div>
-                </div>
+  if (!outcome) {
+    return (
+      <div className="rounded-2xl border border-white/10 bg-[#0b0f24]/90 p-8 text-center">
+        <ScanLine className="w-10 h-10 text-cinema-muted mx-auto mb-2" />
+        <p className="text-sm text-slate-300">Đưa mã QR vào khung camera hoặc nhập mã vé.</p>
+        <p className="text-xs text-cinema-muted mt-1">Kết quả sẽ hiện ở đây.</p>
+      </div>
+    );
+  }
 
-                <div className="rounded-xl bg-black/30 p-4 text-sm text-amber-100 space-y-1.5">
-                  <p>
-                    Phim: <strong>{latestOutcome.data.movie_title}</strong> · Ghế{' '}
-                    <strong>{latestOutcome.data.seat_label}</strong>
-                  </p>
-                  <p>
-                    Đã check-in trước đó lúc:{' '}
-                    <strong className="text-white">
-                      {formatVietnamDateTime(latestOutcome.data.checked_in_at)}
-                    </strong>
-                  </p>
-                </div>
-              </div>
-            ) : (
-              <div
-                role="alert"
-                className="rounded-2xl border-2 border-red-500/60 bg-red-950/35 backdrop-blur-xl p-6 space-y-3 shadow-xl"
-              >
-                <div className="flex items-center gap-3">
-                  <XCircle className="h-9 w-9 text-red-400 shrink-0" />
-                  <div>
-                    <span className="text-xs font-bold uppercase tracking-wider text-red-300">
-                      KHÔNG HỢP LỆ — TỪ CHỐI VÀO RẠP
-                    </span>
-                    <h3 className="text-xl font-extrabold text-white">Soát vé thất bại</h3>
-                  </div>
-                </div>
-                <p className="rounded-xl bg-black/30 p-4 text-sm text-red-100">
-                  {latestOutcome.errorMessage}
-                </p>
-              </div>
-            )}
+  if (outcome.kind === 'error') {
+    return (
+      <div role="status" className="rounded-2xl border-2 border-red-500/60 bg-red-500/10 p-6">
+        <div className="flex items-center gap-3">
+          <XCircle className="w-10 h-10 text-red-400 shrink-0" />
+          <div>
+            <p className="text-xl font-black text-red-300 uppercase tracking-wide">Không cho vào</p>
+            <p className="text-sm text-red-100">{outcome.message}</p>
           </div>
         </div>
-
-        {/* Shift Scan History */}
-        <section className="rounded-2xl border border-cinema-border bg-cinema-surface/85 backdrop-blur-xl p-6 space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-base font-bold text-white flex items-center gap-2">
-              <History className="h-4 w-4 text-accent-gold" />
-              Nhật ký quét vé trong ca ({scanHistory.length})
-            </h2>
-          </div>
-
-          {scanHistory.length === 0 ? (
-            <p className="text-sm text-cinema-muted py-4">Chưa có lượt soát vé nào trong phiên làm việc này.</p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="border-b border-cinema-border text-xs uppercase text-cinema-subtle">
-                  <tr>
-                    <th className="py-2.5 pr-4">Thời gian</th>
-                    <th className="py-2.5 pr-4">Mã vé / Token</th>
-                    <th className="py-2.5 pr-4">Phim & Ghế</th>
-                    <th className="py-2.5">Trạng thái</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-cinema-border/60">
-                  {scanHistory.map((item) => (
-                    <tr key={item.id}>
-                      <td className="py-3 pr-4 text-xs text-cinema-muted whitespace-nowrap">
-                        {formatVietnamDateTime(item.scannedAt)}
-                      </td>
-                      <td className="py-3 pr-4 font-mono text-xs font-semibold text-white">
-                        {item.data?.ticket_code || item.tokenPreview}
-                      </td>
-                      <td className="py-3 pr-4 text-xs text-cinema-muted">
-                        {item.data
-                          ? `${item.data.movie_title} · Ghế ${item.data.seat_label}`
-                          : item.errorMessage}
-                      </td>
-                      <td className="py-3 whitespace-nowrap">
-                        {item.outcome === 'checked_in' ? (
-                          <span className="rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 text-xs font-semibold text-emerald-300">
-                            Hợp lệ
-                          </span>
-                        ) : item.outcome === 'already_used' ? (
-                          <span className="rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-xs font-semibold text-amber-300">
-                            Đã sử dụng
-                          </span>
-                        ) : (
-                          <span className="rounded-full border border-red-500/40 bg-red-500/15 px-2.5 py-0.5 text-xs font-semibold text-red-300">
-                            Từ chối
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
-      </main>
-
-      <div className="relative z-10">
-        <Footer />
       </div>
+    );
+  }
+
+  const { data } = outcome;
+  const ok = outcome.kind === 'ok';
+  const { time, date } = formatVietnamTicketDate(data.showtime_start);
+  const startsIn = minutesUntil(data.showtime_start);
+
+  return (
+    <div
+      role="status"
+      className={cn(
+        'rounded-2xl border-2 p-6',
+        ok ? 'border-emerald-500/60 bg-emerald-500/10' : 'border-amber-500/60 bg-amber-500/10'
+      )}
+    >
+      <div className="flex items-center gap-3">
+        {ok ? (
+          <CheckCircle2 className="w-10 h-10 text-emerald-400 shrink-0" />
+        ) : (
+          <AlertTriangle className="w-10 h-10 text-amber-400 shrink-0" />
+        )}
+        <div>
+          <p
+            className={cn(
+              'text-xl font-black uppercase tracking-wide',
+              ok ? 'text-emerald-300' : 'text-amber-300'
+            )}
+          >
+            {ok ? 'Hợp lệ – mời vào' : 'Vé đã được sử dụng'}
+          </p>
+          <p className="text-sm text-slate-200">
+            {ok
+              ? 'Đã ghi nhận check-in.'
+              : `Đã soát lúc ${formatVietnamDateTime(data.checked_in_at)}.`}
+          </p>
+        </div>
+      </div>
+
+      <div className="mt-5 grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 items-end">
+        <div>
+          <p className="text-[10px] font-bold uppercase tracking-wider text-cinema-muted">Ghế</p>
+          <p className="text-5xl font-black text-white leading-none">{data.seat_label}</p>
+          {data.seat_type && (
+            <p className="text-xs font-semibold text-slate-300 mt-1">
+              {seatTypeLabel(data.seat_type)}
+            </p>
+          )}
+        </div>
+        <div className="min-w-0">
+          <p className="text-lg font-extrabold text-white truncate">{data.movie_title}</p>
+          <p className="text-sm text-slate-300">
+            {time} · {date}
+          </p>
+          {(data.cinema_name || data.hall_name) && (
+            <p className="text-sm font-semibold text-slate-200">
+              {[data.cinema_name, data.hall_name && formatHallName(data.hall_name)]
+                .filter(Boolean)
+                .join(' — ')}
+            </p>
+          )}
+          <p className="font-mono text-xs text-cinema-muted mt-0.5">{data.ticket_code}</p>
+        </div>
+      </div>
+
+      {ok && startsIn > EARLY_WARNING_MIN && (
+        <p className="mt-4 flex items-center gap-2 text-xs font-semibold text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-md px-3 py-2">
+          <Clock className="w-3.5 h-3.5" />
+          Suất chiếu còn {startsIn >= 120
+            ? `${Math.floor(startsIn / 60)} giờ`
+            : `${startsIn} phút`}{' '}
+          nữa mới bắt đầu, hãy kiểm tra khách có vào đúng giờ không.
+        </p>
+      )}
     </div>
   );
 };

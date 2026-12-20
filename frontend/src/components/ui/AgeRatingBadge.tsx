@@ -38,8 +38,8 @@ export const AgeRatingBadge: React.FC<AgeRatingBadgeProps> = ({
         colorClasses,
         className
       )}
-      title={`Age rating: ${rating}`}
-      aria-label={`Age rating ${rating}`}
+      title={`Phân loại độ tuổi: ${rating}`}
+      aria-label={`Phân loại độ tuổi ${rating}`}
     >
       {rating}
     </span>

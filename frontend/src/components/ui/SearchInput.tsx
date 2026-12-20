@@ -16,7 +16,7 @@ export const SearchInput: React.FC<SearchInputProps> = ({
   value,
   onChange,
   onClear,
-  placeholder = 'Search movies by title...',
+  placeholder = 'Tìm phim theo tên...',
   errorMessage,
   isLoading = false,
   className,
@@ -70,8 +70,8 @@ export const SearchInput: React.FC<SearchInputProps> = ({
             type="button"
             onClick={handleClear}
             className="absolute right-2 p-1.5 min-w-[32px] min-h-[32px] text-slate-400 hover:text-white rounded-md hover:bg-white/10 transition-colors"
-            aria-label="Clear search input"
-            title="Clear search (Esc)"
+            aria-label="Xoá nội dung tìm kiếm"
+            title="Xoá tìm kiếm (Esc)"
           >
             <X className="w-4 h-4" />
           </button>

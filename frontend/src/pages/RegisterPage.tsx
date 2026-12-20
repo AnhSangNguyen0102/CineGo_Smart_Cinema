@@ -55,35 +55,35 @@ export const RegisterPage: React.FC = () => {
 
     const cleanName = fullName.trim();
     if (!cleanName) {
-      errors.fullName = 'Full name cannot be blank.';
+      errors.fullName = 'Vui lòng nhập họ tên.';
     } else if (cleanName.length > 120) {
-      errors.fullName = 'Full name cannot exceed 120 characters.';
+      errors.fullName = 'Họ tên tối đa 120 ký tự.';
     }
 
     const cleanEmail = email.trim();
     if (!cleanEmail) {
-      errors.email = 'Email address is required.';
+      errors.email = 'Vui lòng nhập email.';
     } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      errors.email = 'Please enter a valid email address.';
+      errors.email = 'Email không hợp lệ.';
     }
 
     const cleanPhone = phone.trim();
     if (cleanPhone && cleanPhone.length > 32) {
-      errors.phone = 'Phone number cannot exceed 32 characters.';
+      errors.phone = 'Số điện thoại tối đa 32 ký tự.';
     }
 
     if (!password) {
-      errors.password = 'Password is required.';
+      errors.password = 'Vui lòng nhập mật khẩu.';
     } else if (password.length < 8) {
-      errors.password = 'Password must be at least 8 characters long.';
+      errors.password = 'Mật khẩu phải có ít nhất 8 ký tự.';
     } else if (password.length > 128) {
-      errors.password = 'Password cannot exceed 128 characters.';
+      errors.password = 'Mật khẩu tối đa 128 ký tự.';
     }
 
     if (!passwordConfirmation) {
-      errors.passwordConfirmation = 'Please confirm your password.';
+      errors.passwordConfirmation = 'Vui lòng nhập lại mật khẩu.';
     } else if (password !== passwordConfirmation) {
-      errors.passwordConfirmation = 'Passwords do not match.';
+      errors.passwordConfirmation = 'Mật khẩu nhập lại không khớp.';
     }
 
     setFieldErrors(errors);
@@ -125,7 +125,7 @@ export const RegisterPage: React.FC = () => {
       const message: string = err?.message || 'Registration failed. Please try again.';
 
       if (message.includes('Email already in use')) {
-        setServerError('This email is already in use. Please sign in or use a different email.');
+        setServerError('Email này đã được sử dụng. Vui lòng đăng nhập hoặc dùng email khác.');
       } else {
         setServerError(message);
       }
@@ -152,10 +152,10 @@ export const RegisterPage: React.FC = () => {
               <CineGoLogo className="h-10 w-auto mx-auto" />
             </Link>
             <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-              Create an Account
+              Tạo tài khoản
             </h1>
             <p className="text-xs sm:text-sm text-cinema-muted mt-1">
-              Join CineGo to reserve seats, order snacks, and view tickets.
+              Tham gia CineGo để giữ ghế, đặt bắp nước và xem vé của bạn.
             </p>
           </div>
 
@@ -175,7 +175,7 @@ export const RegisterPage: React.FC = () => {
             {/* Full Name */}
             <div>
               <label htmlFor="reg-name" className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
-                Full Name <span className="text-brand">*</span>
+                Họ và tên <span className="text-brand">*</span>
               </label>
               <div className="relative">
                 <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-cinema-muted">
@@ -207,7 +207,7 @@ export const RegisterPage: React.FC = () => {
             {/* Email Address */}
             <div>
               <label htmlFor="reg-email" className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
-                Email Address <span className="text-brand">*</span>
+                Email <span className="text-brand">*</span>
               </label>
               <div className="relative">
                 <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-cinema-muted">
@@ -239,7 +239,7 @@ export const RegisterPage: React.FC = () => {
             {/* Phone Number (Optional) */}
             <div>
               <label htmlFor="reg-phone" className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
-                Phone Number <span className="text-cinema-muted font-normal lowercase">(optional)</span>
+                Số điện thoại <span className="text-cinema-muted font-normal lowercase">(không bắt buộc)</span>
               </label>
               <div className="relative">
                 <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-cinema-muted">
@@ -271,7 +271,7 @@ export const RegisterPage: React.FC = () => {
             {/* Password */}
             <div>
               <label htmlFor="reg-password" className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
-                Password <span className="text-brand">*</span> <span className="text-cinema-muted font-normal lowercase">(min 8 characters)</span>
+                Mật khẩu <span className="text-brand">*</span> <span className="text-cinema-muted font-normal lowercase">(tối thiểu 8 ký tự)</span>
               </label>
               <div className="relative">
                 <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-cinema-muted">
@@ -287,7 +287,7 @@ export const RegisterPage: React.FC = () => {
                     setPassword(e.target.value);
                     if (fieldErrors.password) setFieldErrors((prev) => ({ ...prev, password: undefined }));
                   }}
-                  placeholder="At least 8 characters"
+                  placeholder="Ít nhất 8 ký tự"
                   className={`w-full pl-10 pr-11 py-2.5 rounded-btn bg-[#070a1f]/70 border text-sm text-white placeholder-cinema-muted/50 focus:outline-none focus:ring-2 transition-all ${
                     fieldErrors.password
                       ? 'border-red-500/80 focus:ring-red-500 focus:border-red-500'
@@ -299,7 +299,7 @@ export const RegisterPage: React.FC = () => {
                   tabIndex={-1}
                   onClick={() => setShowPassword(!showPassword)}
                   className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-cinema-muted hover:text-white transition-colors cursor-pointer"
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -312,7 +312,7 @@ export const RegisterPage: React.FC = () => {
             {/* Confirm Password */}
             <div>
               <label htmlFor="reg-confirm-password" className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
-                Confirm Password <span className="text-brand">*</span>
+                Nhập lại mật khẩu <span className="text-brand">*</span>
               </label>
               <div className="relative">
                 <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-cinema-muted">
@@ -329,7 +329,7 @@ export const RegisterPage: React.FC = () => {
                     if (fieldErrors.passwordConfirmation)
                       setFieldErrors((prev) => ({ ...prev, passwordConfirmation: undefined }));
                   }}
-                  placeholder="Repeat your password"
+                  placeholder="Nhập lại mật khẩu"
                   className={`w-full pl-10 pr-11 py-2.5 rounded-btn bg-[#070a1f]/70 border text-sm text-white placeholder-cinema-muted/50 focus:outline-none focus:ring-2 transition-all ${
                     fieldErrors.passwordConfirmation
                       ? 'border-red-500/80 focus:ring-red-500 focus:border-red-500'
@@ -341,7 +341,7 @@ export const RegisterPage: React.FC = () => {
                   tabIndex={-1}
                   onClick={() => setShowConfirmPassword(!showConfirmPassword)}
                   className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-cinema-muted hover:text-white transition-colors cursor-pointer"
-                  aria-label={showConfirmPassword ? 'Hide password confirmation' : 'Show password confirmation'}
+                  aria-label={showConfirmPassword ? 'Ẩn mật khẩu nhập lại' : 'Hiện mật khẩu nhập lại'}
                 >
                   {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -360,12 +360,12 @@ export const RegisterPage: React.FC = () => {
               {isLoading ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Creating account...</span>
+                  <span>Đang tạo tài khoản...</span>
                 </>
               ) : (
                 <>
                   <UserPlus className="w-4 h-4" />
-                  <span>Register Account</span>
+                  <span>Đăng ký</span>
                 </>
               )}
             </button>
@@ -373,12 +373,12 @@ export const RegisterPage: React.FC = () => {
 
           {/* Footer Link to Login */}
           <div className="mt-6 pt-5 border-t border-white/10 text-center text-xs text-cinema-muted">
-            Already have an account?{' '}
+            Đã có tài khoản?{' '}
             <Link
               to={`/login${location.search}`}
               className="text-brand hover:text-brand-300 font-semibold underline underline-offset-2 transition-colors"
             >
-              Sign In
+              Đăng nhập
             </Link>
           </div>
         </div>

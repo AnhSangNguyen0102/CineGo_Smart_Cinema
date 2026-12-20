@@ -85,9 +85,13 @@ const mockTickets: ticketsApi.TicketItem[] = [
 describe('TicketsPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // Pin "now" to 22/11/2026 so the fixture dates stay upcoming/past regardless of the real date.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-22T00:00:00Z'));
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     cleanup();
   });
 
@@ -105,8 +109,12 @@ describe('TicketsPage', () => {
 
     renderWithClient(<TicketsPage />);
 
-    // 1. ticket_code is NOT shown on the card
+    // Show every ticket, not just the upcoming ones
     await screen.findByText('Dune: Part Two');
+    fireEvent.click(screen.getByRole('tab', { name: /Tất cả/ }));
+
+    // 1. Only a short code is shown on the card, never the full ticket code
+    expect(screen.getByText('#TK_ISSUE')).toBeDefined();
     expect(screen.queryByText('TK_ISSUED')).toBeNull();
     expect(screen.queryByText('TK_CHECKED_IN')).toBeNull();
 
@@ -114,9 +122,9 @@ describe('TicketsPage', () => {
     expect(screen.getByText('Dune: Part Two')).toBeDefined();
     expect(screen.getByText('Lật Mặt 7')).toBeDefined();
 
-    // 3 & 4. cinema_name & hall_name ("Tên rạp - Phòng")
-    expect(screen.getAllByText(/CineGo Landmark 81 - Hall 1/).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/CineGo Thủ Đức - Hall 2/).length).toBeGreaterThan(0);
+    // 3 & 4. cinema_name & hall_name, with the hall in Vietnamese
+    expect(screen.getAllByText(/CineGo Landmark 81 — Phòng 1/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/CineGo Thủ Đức — Phòng 2/).length).toBeGreaterThan(0);
 
     // 5. start_at in Vietnam timezone (HH:mm & Thứ X, DD/MM/YYYY)
     expect(screen.getByText('19:00')).toBeDefined();
@@ -128,17 +136,20 @@ describe('TicketsPage', () => {
     expect(screen.getByText('D5')).toBeDefined();
     expect(screen.getByText('F1')).toBeDefined();
 
-    // 7. status badges in Vietnamese
+    // 7. status badges in Vietnamese; only the upcoming ticket is "issued" green
     expect(screen.getByText('Đã phát hành')).toBeDefined();
-    expect(screen.getByText('Đã check-in')).toBeDefined();
+    expect(screen.getByText('Đã sử dụng')).toBeDefined();
     expect(screen.getByText('Hết hạn')).toBeDefined();
     expect(screen.getByText('Đã hủy')).toBeDefined();
+
+    // Countdown for the upcoming ticket (25/11 19:00, now 22/11)
+    expect(screen.getByText('Còn 3 ngày')).toBeDefined();
 
     // 8. checked_in_at
     expect(screen.getByText(/Đã check-in: 24\/11\/2026 16:45/)).toBeDefined();
   });
 
-  it('sorts upcoming tickets first (sắp chiếu lên trước)', async () => {
+  it('splits tickets into upcoming (soonest first) and history tabs', async () => {
     // Ticket 1: 3 days in future
     // Ticket 2: 1 day in future (soonest upcoming)
     // Ticket 3: in the past
@@ -186,9 +197,32 @@ describe('TicketsPage', () => {
 
     await screen.findByText('Movie Soonest');
 
-    // Check DOM order of cards by movie title heading
-    const titles = screen.getAllByRole('heading', { level: 2 }).map((el) => el.textContent);
-    expect(titles).toEqual(['Movie Soonest', 'Movie Later', 'Movie Past']);
+    const titles = () => screen.getAllByRole('heading', { level: 2 }).map((el) => el.textContent);
+
+    // Default tab: upcoming, soonest first, with counts on the tabs
+    expect(titles()).toEqual(['Movie Soonest', 'Movie Later']);
+    expect(screen.getByRole('tab', { name: /Sắp chiếu/ }).textContent).toContain('2');
+    expect(screen.getByRole('tab', { name: /Lịch sử/ }).textContent).toContain('1');
+
+    fireEvent.click(screen.getByRole('tab', { name: /Lịch sử/ }));
+    expect(titles()).toEqual(['Movie Past']);
+
+    fireEvent.click(screen.getByRole('tab', { name: /Tất cả/ }));
+    expect(titles()).toEqual(['Movie Soonest', 'Movie Later', 'Movie Past']);
+  });
+
+  it('opens on the history tab when there is nothing upcoming, and greys a past issued ticket', async () => {
+    vi.mocked(ticketsApi.getMyTickets).mockResolvedValueOnce([
+      { ...mockTickets[0], start_at: '2026-11-20T12:00:00Z' },
+    ]);
+
+    renderWithClient(<TicketsPage />);
+
+    await screen.findByText('Dune: Part Two');
+    expect(screen.getByRole('tab', { name: /Lịch sử/ }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByText('Hết hạn')).toBeDefined();
+    expect(screen.queryByText('Đã phát hành')).toBeNull();
+    expect(screen.getByRole('button', { name: /Xem chi tiết/ })).toBeDefined();
   });
 
   it('highlights tickets specified in ?new= query parameter', async () => {
@@ -203,6 +237,10 @@ describe('TicketsPage', () => {
 
     // "✨ Mới" badge is displayed for the matching ticket
     expect(screen.getByText('✨ Mới')).toBeDefined();
+
+    // The banner can be dismissed
+    fireEvent.click(screen.getByRole('button', { name: 'Đóng thông báo' }));
+    expect(screen.queryByText('Đặt vé thành công!')).toBeNull();
   });
 
   it('opens detail modal, calls GET /tickets/{ticket_code}, and displays large QR code with qr_token and ticket_code', async () => {
@@ -234,8 +272,15 @@ describe('TicketsPage', () => {
     // Verify ticket_code is displayed in the modal
     expect(await screen.findByText('TK_ISSUED')).toBeDefined();
 
-    // Verify QR token is displayed in modal
-    expect(await screen.findByText('fresh-qr-token-from-get-ticket-detail')).toBeDefined();
+    // The raw QR token is kept out of the way, under "Dữ liệu kỹ thuật"
+    const token = await screen.findByText('fresh-qr-token-from-get-ticket-detail');
+    expect(token.closest('details')).not.toBeNull();
+
+    // Boarding-pass facts; no "not checked in yet" line for an unused ticket
+    expect(screen.getByText('Phòng 1')).toBeDefined();
+    expect(screen.queryByText(/Chưa check-in/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Sao chép mã vé' })).toBeDefined();
+    expect(screen.getByRole('button', { name: /Tải ảnh vé/ })).toBeDefined();
 
     // Close modal
     const closeBtn = screen.getByRole('button', { name: /đóng modal qr/i });
@@ -252,9 +297,28 @@ describe('TicketsPage', () => {
     renderWithClient(<TicketsPage />);
 
     const poster = await screen.findByAltText('Dune: Part Two');
-    expect(poster.getAttribute('src')).toBe('https://image.tmdb.org/t/p/w500/dune.jpg');
+    expect(poster.getAttribute('src')).toBe('https://image.tmdb.org/t/p/w342/dune.jpg');
+    fireEvent.click(screen.getByRole('tab', { name: /Tất cả/ }));
 
     // Fallback block for ticket without poster
     expect(screen.getAllByText('CineGo').length).toBeGreaterThan(0);
+  });
+
+  it('flips between seats of the same showtime inside the ticket modal', async () => {
+    const second: ticketsApi.TicketItem = { ...mockTickets[0], ticket_code: 'TK_ISSUED_2', seat_label: 'D6' };
+    vi.mocked(ticketsApi.getMyTickets).mockResolvedValueOnce([...mockTickets, second]);
+    vi.mocked(ticketsApi.getTicketDetail).mockImplementation(async (code) =>
+      code === 'TK_ISSUED_2' ? second : mockTickets[0]
+    );
+
+    renderWithClient(<TicketsPage />);
+    await screen.findAllByText('Dune: Part Two');
+
+    fireEvent.click(screen.getAllByRole('button', { name: /xem qr/i })[0]);
+    expect(await screen.findByText('Ghế D5 (1/2)')).toBeDefined();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Vé tiếp theo' }));
+    expect(await screen.findByText('Ghế D6 (2/2)')).toBeDefined();
+    expect(await screen.findByText('TK_ISSUED_2')).toBeDefined();
   });
 });

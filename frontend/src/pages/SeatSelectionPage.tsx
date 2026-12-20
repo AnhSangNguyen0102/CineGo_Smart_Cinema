@@ -1,25 +1,15 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  ArrowLeft,
-  Sparkles,
-  Ticket,
-  AlertCircle,
-  Loader2,
-  Users,
-  Info,
-  Check,
-  Radio,
-  RefreshCw,
-  Clock,
-  MapPin,
-  Calendar,
-} from 'lucide-react';
+import { ArrowLeft, ArrowRight, Sparkles, AlertCircle, Loader2, Calendar, Timer } from 'lucide-react';
 import Navbar from '../components/layout/Navbar';
 import Footer from '../components/layout/Footer';
 import AmbientEffects from '../components/effects/AmbientEffects';
 import ErrorState from '../components/ui/ErrorState';
+import BookingStepper from '../components/booking/BookingStepper';
+import CinemaScreen from '../components/booking/CinemaScreen';
+import SeatButton, { SeatVisualState } from '../components/booking/SeatButton';
+import { SEAT_TYPE_ORDER, seatTypeLabel, summarizeSeats } from '../components/booking/seatTypes';
 import {
   getSeatMap,
   createSocketTicket,
@@ -30,7 +20,7 @@ import {
   SmartSeatResponse,
 } from '../api/booking';
 import { useBookingStore, SelectedSeat } from '../store/bookingStore';
-import { formatCurrencyVND, formatDate, formatTime } from '../utils/formatters';
+import { formatCurrencyVND, formatDate, formatHallName, formatTime } from '../utils/formatters';
 import { cn } from '../utils/cn';
 
 function getWebSocketUrl(showtimeId: string, ticket: string): string {
@@ -150,6 +140,20 @@ export const SeatSelectionPage: React.FC = () => {
     const map = new Map<string, SeatItem>();
     seatMapData?.seats?.forEach((s) => map.set(s.id, s));
     return map;
+  }, [seatMapData?.seats]);
+
+  // Cheapest price of each seat type present in this hall, in display order (for the legend)
+  const seatTypePrices = useMemo(() => {
+    const prices = new Map<string, number>();
+    seatMapData?.seats?.forEach((s) => {
+      const current = prices.get(s.seat_type);
+      if (current === undefined || s.price < current) prices.set(s.seat_type, s.price);
+    });
+    const rank = (t: string) => {
+      const i = (SEAT_TYPE_ORDER as readonly string[]).indexOf(t);
+      return i === -1 ? SEAT_TYPE_ORDER.length : i;
+    };
+    return [...prices.entries()].sort(([a], [b]) => rank(a) - rank(b));
   }, [seatMapData?.seats]);
 
   // Total price of currently selected seats
@@ -301,18 +305,25 @@ export const SeatSelectionPage: React.FC = () => {
     });
   };
 
-  // Handle Smart Seat request
-  const handleRequestSmartSeat = async () => {
+  // Quick pick: number of people whose request is in flight (null when idle)
+  const [quickPickCount, setQuickPickCount] = useState<number | null>(null);
+
+  // Handle Smart Seat request (from the dialog, or a quick-pick count from the header)
+  const handleRequestSmartSeat = async (quickCount?: number) => {
     if (!showtimeId) return;
-    setSmartLoading(true);
+    const isQuick = quickCount !== undefined;
+    if (isQuick) setQuickPickCount(quickCount);
+    else setSmartLoading(true);
     setSmartResult(null);
+    setHoldError(null);
 
     try {
-      const res = await smartSeat(showtimeId, {
-        count: smartCount,
-        together: smartTogether,
-        preferred_zone: smartZone,
-      });
+      const res = await smartSeat(
+        showtimeId,
+        isQuick
+          ? { count: quickCount, together: true, preferred_zone: 'middle' }
+          : { count: smartCount, together: smartTogether, preferred_zone: smartZone }
+      );
 
       setSmartResult(res);
       setActiveRecommendationIndex(0);
@@ -326,6 +337,7 @@ export const SeatSelectionPage: React.FC = () => {
       showToast(err?.message || 'Không thể lấy gợi ý ghế lúc này.');
     } finally {
       setSmartLoading(false);
+      setQuickPickCount(null);
     }
   };
 
@@ -397,6 +409,13 @@ export const SeatSelectionPage: React.FC = () => {
     }
   };
 
+  const metaChips = [
+    showtime?.ageRating,
+    showtime?.durationMinutes ? `${showtime.durationMinutes} phút` : null,
+    showtime?.genreLabel,
+  ].filter(Boolean);
+  const holdMinutes = seatMapData?.hold_expires_in_minutes;
+
   return (
     <div className="relative min-h-screen bg-transparent text-cinema-text flex flex-col overflow-x-clip">
       <AmbientEffects
@@ -406,72 +425,95 @@ export const SeatSelectionPage: React.FC = () => {
       />
 
       <Navbar />
+      <BookingStepper current={2} />
 
       <main className="relative z-10 flex-1 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 w-full flex flex-col">
-        {/* Back and Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-          <div className="flex items-center gap-3">
+        {/* Showtime summary card */}
+        <section className="mb-6 rounded-2xl bg-[#0b0f24]/80 backdrop-blur-xl border border-white/10 shadow-xl shadow-black/40 p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center gap-4 lg:gap-6">
+          <div className="flex items-start gap-4 min-w-0 flex-1">
             <button
               type="button"
               onClick={() => navigate(-1)}
-              className="p-2 rounded-full bg-white/5 hover:bg-white/10 text-cinema-muted hover:text-white border border-white/10 transition-colors cursor-pointer"
-              aria-label="Back"
+              className="shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/5 hover:bg-white/10 text-sm font-semibold text-slate-200 border border-white/10 transition-colors cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4" />
+              <span className="hidden sm:inline">Quay lại</span>
+              <span className="sr-only sm:hidden">Quay lại</span>
             </button>
-            <div>
-              <span className="text-[11px] font-bold uppercase tracking-widest text-brand block">
-                Seat Selection
-              </span>
-              <h1 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight truncate">
-                {showtime?.movieTitle || 'Chọn ghế xem phim'}
-              </h1>
-            </div>
-          </div>
 
-          {/* Showtime info badge */}
-          {showtime && (
-            <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs text-cinema-muted bg-white/5 px-3 py-1.5 rounded-xl border border-white/10 backdrop-blur-md">
-              <span className="flex items-center gap-1 text-slate-200 font-semibold">
-                <MapPin className="w-3.5 h-3.5 text-brand" />
-                {showtime.cinemaName} · {showtime.hallName}
-              </span>
-              <span className="text-white/30">|</span>
-              <span className="flex items-center gap-1">
-                <Calendar className="w-3.5 h-3.5 text-cinema-muted" />
-                {formatDate(showtime.startAt)}
-              </span>
-              <span className="text-white/30">|</span>
-              <span className="flex items-center gap-1 font-bold text-accent-gold">
-                <Clock className="w-3.5 h-3.5" />
-                {formatTime(showtime.startAt)}
-              </span>
-            </div>
-          )}
-        </div>
-
-        {/* Live WebSocket status indicator & Toast notification */}
-        <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center gap-2 text-xs text-cinema-muted">
-            <span
-              className={cn(
-                'w-2 h-2 rounded-full animate-pulse',
-                socketConnected ? 'bg-green-500 shadow-[0_0_8px_#22c55e]' : 'bg-amber-500'
+            <div className="min-w-0 sm:border-l sm:border-white/10 sm:pl-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-lg sm:text-xl font-extrabold text-white tracking-tight">
+                  {showtime?.movieTitle || 'Chọn ghế xem phim'}
+                </h1>
+                {metaChips.length > 0 && (
+                  <span className="px-2 py-0.5 rounded-md border border-white/15 bg-white/5 text-[11px] text-cinema-muted">
+                    {metaChips.join(' • ')}
+                  </span>
+                )}
+              </div>
+              {showtime && (
+                <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs sm:text-sm text-cinema-muted">
+                  <span className="text-slate-200">
+                    {showtime.cinemaName} — {formatHallName(showtime.hallName)}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <Calendar className="w-3.5 h-3.5" />
+                    {formatDate(showtime.startAt)} • <span className="font-bold text-white">{formatTime(showtime.startAt)}</span>
+                  </span>
+                  {showtime.language && <span>{showtime.language}</span>}
+                </p>
               )}
-            />
-            <span>{socketConnected ? 'Đồng bộ ghế trực tiếp (Live)' : 'Đang kết nối lại...'}</span>
+              {holdMinutes ? (
+                <p className="mt-2 text-xs text-cinema-muted">
+                  <Timer className="inline w-3.5 h-3.5 mr-1.5 -mt-0.5 text-accent-gold" />
+                  Ghế được giữ <span className="font-bold text-accent-gold">{holdMinutes} phút</span> sau khi bấm
+                  Tiếp tục
+                </p>
+              ) : null}
+            </div>
           </div>
 
-          {/* Smart Seat trigger button */}
-          <button
-            type="button"
-            onClick={() => setIsSmartSeatOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-btn bg-white/10 hover:bg-white/20 text-white text-xs font-semibold border border-white/20 transition-all cursor-pointer shadow-md"
-          >
-            <Sparkles className="w-3.5 h-3.5 text-accent-gold" />
-            <span>Gợi ý ghế</span>
-          </button>
-        </div>
+          {/* Quick pick + live status */}
+          <div className="shrink-0 lg:border-l lg:border-white/10 lg:pl-6 flex flex-col gap-2.5">
+            <p className="flex items-center gap-1.5 text-sm font-bold text-white">
+              <Sparkles className="w-4 h-4 text-accent-gold" />
+              Gợi ý ghế nhanh
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {[1, 2, 3].map((count) => (
+                <button
+                  key={count}
+                  type="button"
+                  disabled={quickPickCount !== null || isLoading}
+                  onClick={() => handleRequestSmartSeat(count)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/15 text-xs font-semibold text-slate-200 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {quickPickCount === count && <Loader2 className="w-3 h-3 animate-spin" />}
+                  {count} người
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => setIsSmartSeatOpen(true)}
+                className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/15 text-xs font-semibold text-slate-200 transition-colors cursor-pointer"
+              >
+                Nhóm…
+              </button>
+            </div>
+            <p className="flex items-center gap-2 text-xs text-cinema-muted">
+              <span
+                className={cn(
+                  'w-2 h-2 rounded-full',
+                  socketConnected ? 'bg-emerald-500 shadow-[0_0_8px_#10b981] animate-pulse' : 'bg-amber-500'
+                )}
+              />
+              <span className={socketConnected ? 'text-emerald-400' : undefined}>
+                {socketConnected ? 'Đồng bộ ghế trực tiếp' : 'Đang kết nối lại...'}
+              </span>
+            </p>
+          </div>
+        </section>
 
         {/* Toast Warning */}
         {toastMessage && (
@@ -512,81 +554,32 @@ export const SeatSelectionPage: React.FC = () => {
           </div>
         ) : (
           <div className="flex-1 flex flex-col items-center">
-            {/* Screen Banner (Curved Top) */}
-            <div className="w-full max-w-2xl mx-auto my-6 flex flex-col items-center">
-              <div
-                className="w-full h-8 rounded-t-[100px] border-t-4 border-brand/60 bg-gradient-to-b from-brand/20 to-transparent shadow-[0_-12px_24px_rgba(229,9,20,0.2)]"
-                aria-hidden="true"
-              />
-              <span className="text-[10px] sm:text-xs uppercase font-extrabold tracking-[0.3em] text-cinema-muted/70 mt-1">
-                Màn hình chiếu / Cinema Screen
-              </span>
-            </div>
+            <CinemaScreen />
 
-            {/* Scrollable Seat Grid Container */}
-            <div className="w-full overflow-x-auto no-scrollbar pb-6 flex justify-center">
-              <div className="min-w-fit px-4 flex flex-col gap-2.5 sm:gap-3">
+            {/* Scrollable seat grid */}
+            <div className="w-full overflow-x-auto no-scrollbar pb-4 pt-2">
+              <div className="w-fit mx-auto px-2 flex flex-col gap-2.5 sm:gap-3">
                 {seatGrid.map(({ rowLabel, seats }) => (
-                  <div key={rowLabel} className="flex items-center gap-2 sm:gap-3">
-                    {/* Left row label */}
-                    <span className="w-6 text-center text-xs font-bold text-cinema-muted select-none">
-                      {rowLabel}
-                    </span>
-
-                    {/* Seats in row */}
-                    <div className="flex items-center gap-1.5 sm:gap-2">
+                  <div key={rowLabel} className="flex items-center gap-2 sm:gap-4">
+                    <span className="w-4 text-center text-xs font-bold text-cinema-muted select-none">{rowLabel}</span>
+                    <div className="flex-1 flex items-center justify-center gap-1 sm:gap-2">
                       {seats.map((seat) => {
                         const isSelected = selectedSeats.some((s) => s.id === seat.id);
-                        const isAvailable = seat.status === 'available';
-                        const isHeld = seat.status === 'held';
-                        const isSold = seat.status === 'sold';
-                        const isCouple = seat.seat_type === 'couple';
-                        const isVip = seat.seat_type === 'vip';
-
+                        const state: SeatVisualState = isSelected ? 'selected' : seat.status;
                         return (
-                          <button
+                          <SeatButton
                             key={seat.id}
-                            type="button"
-                            disabled={!isAvailable}
+                            label={`${seat.row_label}${seat.seat_number}`}
+                            seatNumber={seat.seat_number}
+                            seatType={seat.seat_type}
+                            price={seat.price}
+                            state={state}
                             onClick={() => handleSeatClick(seat)}
-                            title={`${seat.row_label}${seat.seat_number} - ${seat.seat_type.toUpperCase()} (${formatCurrencyVND(
-                              seat.price
-                            )}) - ${seat.status}`}
-                            className={cn(
-                              'relative flex items-center justify-center text-[10px] sm:text-xs font-bold transition-all duration-150 rounded-t-md rounded-b-[2px] cursor-pointer select-none',
-                              isCouple ? 'w-14 sm:w-16 h-7 sm:h-8' : 'w-7 sm:w-8 h-7 sm:h-8',
-                              // Selected State (Client)
-                              isSelected &&
-                                'bg-green-500 border-2 border-green-300 text-white shadow-[0_0_12px_rgba(34,197,94,0.7)] scale-105 z-10',
-                              // Available State (by Type)
-                              !isSelected &&
-                                isAvailable &&
-                                (isVip
-                                  ? 'bg-amber-500/20 border border-amber-500/50 text-amber-300 hover:bg-amber-500/40 hover:scale-105'
-                                  : isCouple
-                                  ? 'bg-pink-500/20 border border-pink-500/50 text-pink-300 hover:bg-pink-500/40 hover:scale-105'
-                                  : 'bg-white/10 border border-white/25 text-slate-200 hover:bg-white/20 hover:scale-105'),
-                              // Held State (Server)
-                              !isSelected &&
-                                isHeld &&
-                                'bg-orange-500/20 border border-orange-500/40 text-orange-400 opacity-60 cursor-not-allowed',
-                              // Sold State (Server)
-                              !isSelected &&
-                                isSold &&
-                                'bg-slate-800/80 border border-slate-700/60 text-slate-600 cursor-not-allowed opacity-40 line-through'
-                            )}
-                            aria-label={`Seat ${seat.row_label}${seat.seat_number}, ${seat.seat_type}, ${
-                              isSelected ? 'selected' : seat.status
-                            }`}
-                          >
-                            {seat.seat_number}
-                          </button>
+                          />
                         );
                       })}
                     </div>
-
-                    {/* Right row label */}
-                    <span className="w-6 text-center text-xs font-bold text-cinema-muted select-none">
+                    <span className="hidden sm:block w-4 text-center text-xs font-bold text-cinema-muted select-none">
                       {rowLabel}
                     </span>
                   </div>
@@ -594,86 +587,82 @@ export const SeatSelectionPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Legend / Chú thích màu */}
-            <div className="w-full max-w-3xl mx-auto mt-4 pt-4 border-t border-white/10 flex flex-wrap items-center justify-center gap-4 sm:gap-6 text-xs text-cinema-muted">
-              {/* Available standard */}
-              <div className="flex items-center gap-2">
-                <span className="w-4 h-4 rounded-t-sm bg-white/10 border border-white/25" />
-                <span>Thường ({formatCurrencyVND(showtime?.basePrice || 0)})</span>
-              </div>
-              {/* VIP */}
-              <div className="flex items-center gap-2">
-                <span className="w-4 h-4 rounded-t-sm bg-amber-500/20 border border-amber-500/50" />
-                <span>VIP</span>
-              </div>
-              {/* Couple */}
-              <div className="flex items-center gap-2">
-                <span className="w-6 h-4 rounded-t-sm bg-pink-500/20 border border-pink-500/50" />
-                <span>Ghế đôi</span>
-              </div>
-              {/* Selected */}
-              <div className="flex items-center gap-2">
-                <span className="w-4 h-4 rounded-t-sm bg-green-500 border border-green-300 shadow-[0_0_8px_rgba(34,197,94,0.6)]" />
-                <span className="font-semibold text-green-300">Đang chọn</span>
-              </div>
-              {/* Held */}
-              <div className="flex items-center gap-2">
-                <span className="w-4 h-4 rounded-t-sm bg-orange-500/20 border border-orange-500/40" />
+            {/* Legend */}
+            <ul className="w-full max-w-3xl mx-auto mt-4 pt-4 border-t border-white/10 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs text-cinema-muted">
+              {seatTypePrices.map(([type, price]) => (
+                <li key={type} className="flex items-center gap-2">
+                  <span
+                    className={cn(
+                      'h-3.5 rounded-t-[5px] rounded-b-sm border',
+                      type === 'couple' ? 'w-6' : 'w-3.5',
+                      type === 'vip' && 'bg-amber-400 border-amber-200/60',
+                      type === 'couple' && 'bg-pink-500 border-pink-300/60',
+                      type === 'accessible' && 'bg-sky-500/80 border-sky-300/40',
+                      type !== 'vip' && type !== 'couple' && type !== 'accessible' && 'bg-slate-500 border-slate-300/40'
+                    )}
+                  />
+                  <span>
+                    {seatTypeLabel(type)} ({formatCurrencyVND(price)})
+                  </span>
+                </li>
+              ))}
+              <li className="flex items-center gap-2">
+                <span className="w-3.5 h-3.5 rounded-t-[5px] rounded-b-sm bg-emerald-500 border border-emerald-200" />
+                <span>Đang chọn</span>
+              </li>
+              <li className="flex items-center gap-2">
+                <span className="w-3.5 h-3.5 rounded-t-[5px] rounded-b-sm bg-orange-500/60 border border-orange-300/40" />
                 <span>Đang giữ</span>
-              </div>
-              {/* Sold */}
-              <div className="flex items-center gap-2">
-                <span className="w-4 h-4 rounded-t-sm bg-slate-800 border border-slate-700 opacity-60" />
+              </li>
+              <li className="flex items-center gap-2">
+                <span className="w-3.5 h-3.5 rounded-t-[5px] rounded-b-sm bg-slate-800 border border-slate-700" />
                 <span>Đã bán</span>
-              </div>
-            </div>
+              </li>
+            </ul>
           </div>
         )}
 
-        {/* Sticky Booking Summary Bar */}
+        {/* Sticky booking summary bar */}
         <div className="sticky bottom-4 z-20 mt-8 w-full max-w-4xl mx-auto">
-          <div className="p-4 sm:p-5 rounded-2xl bg-[#070a1f]/90 backdrop-blur-xl border border-white/15 shadow-2xl shadow-black/80 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            {/* Selected seats info */}
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="text-xs uppercase font-bold text-cinema-muted">Ghế đã chọn:</span>
+          <div className="p-4 sm:px-6 rounded-2xl bg-[#0b0f24]/90 backdrop-blur-xl border border-white/15 shadow-2xl shadow-black/80 flex flex-col sm:flex-row sm:items-center gap-4">
+            <div className="flex-1 min-w-0 grid grid-cols-[1fr_auto] sm:flex sm:items-center gap-3 sm:gap-6">
+              <div className="min-w-0">
+                <p className="text-[11px] uppercase font-bold tracking-wider text-cinema-muted">Ghế đã chọn</p>
                 {selectedSeats.length > 0 ? (
-                  <span className="text-sm font-black text-brand tracking-wide">
-                    {selectedSeats.map((s) => s.label).join(', ')} ({selectedSeats.length}/8)
-                  </span>
+                  <p className="mt-0.5 text-sm font-bold text-white truncate" title={summarizeSeats(selectedSeats)}>
+                    {summarizeSeats(selectedSeats)}{' '}
+                    <span className="font-medium text-cinema-muted">• {selectedSeats.length} ghế</span>
+                  </p>
                 ) : (
-                  <span className="text-xs text-slate-400 italic">Vui lòng chọn ghế trên sơ đồ</span>
+                  <p className="mt-0.5 text-sm text-slate-400">Chọn ghế trên sơ đồ (tối đa 8)</p>
                 )}
               </div>
-              <div className="mt-1 flex items-baseline gap-2">
-                <span className="text-xs text-cinema-muted">Tạm tính:</span>
-                <span className="text-lg sm:text-xl font-extrabold text-accent-gold">
+              <div className="sm:border-l sm:border-white/10 sm:pl-6 text-right sm:text-left">
+                <p className="text-[11px] text-cinema-muted">Tạm tính</p>
+                <p className="text-lg sm:text-xl font-extrabold text-accent-gold tabular-nums">
                   {formatCurrencyVND(totalPrice)}
-                </span>
+                </p>
               </div>
             </div>
 
-            {/* Actions */}
-            <div className="flex items-center gap-3 shrink-0">
-              <button
-                type="button"
-                disabled={selectedSeats.length === 0 || isHolding}
-                onClick={handleProceed}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-7 py-3 min-h-[46px] rounded-full bg-brand hover:bg-brand-600 text-white font-bold text-xs sm:text-sm uppercase tracking-wider shadow-lg shadow-brand/30 hover:shadow-brand/50 transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-              >
-                {isHolding ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Đang giữ ghế...</span>
-                  </>
-                ) : (
-                  <>
-                    <Ticket className="w-4 h-4" />
-                    <span>Tiếp tục (Đặt {selectedSeats.length} vé)</span>
-                  </>
-                )}
-              </button>
-            </div>
+            <button
+              type="button"
+              disabled={selectedSeats.length === 0 || isHolding}
+              onClick={handleProceed}
+              className="w-full sm:w-auto shrink-0 inline-flex items-center justify-center gap-2 px-6 py-3 min-h-[46px] rounded-xl bg-brand hover:bg-brand-600 text-white font-bold text-sm uppercase tracking-wide shadow-lg shadow-brand/30 hover:shadow-brand/50 transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+            >
+              {isHolding ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Đang giữ ghế...</span>
+                </>
+              ) : (
+                <>
+                  <span>Tiếp tục{selectedSeats.length > 0 ? ` (Đặt ${selectedSeats.length} vé)` : ''}</span>
+                  <ArrowRight className="w-4 h-4" />
+                </>
+              )}
+            </button>
           </div>
         </div>
 
@@ -773,7 +762,7 @@ export const SeatSelectionPage: React.FC = () => {
                 <button
                   type="button"
                   disabled={smartLoading}
-                  onClick={handleRequestSmartSeat}
+                  onClick={() => handleRequestSmartSeat()}
                   className="w-full py-3 rounded-btn bg-brand hover:bg-brand-600 text-white font-bold uppercase tracking-wider text-xs transition-all flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-brand/30"
                 >
                   {smartLoading ? (

@@ -1,12 +1,15 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useLocation, Link, useNavigate } from 'react-router-dom';
 import { User, Menu, X, Search, ChevronDown, Ticket, LogOut, LayoutDashboard, QrCode, UserCircle } from 'lucide-react';
+import { User, Menu, X, Search, ChevronDown, Ticket, LogOut, ScanLine } from 'lucide-react';
 import CineGoLogo from '../CineGoLogo';
 import NavbarSearch from './NavbarSearch';
-import NavbarGenreDropdown from './NavbarGenreDropdown';
+import NavbarCinemaSelect from './NavbarCinemaSelect';
 import { useAuthStore } from '../../store/authStore';
 import { logout as apiLogout } from '../../api/auth';
 import { cn } from '../../utils/cn';
+import { useCatalogFilters } from '../../hooks/useCatalogFilters';
+import { MovieStatus } from '../../types/movie';
 
 interface NavbarProps {
   onSearchClick?: () => void;
@@ -19,9 +22,24 @@ export const Navbar: React.FC<NavbarProps> = () => {
   const userMenuRef = useRef<HTMLDivElement>(null);
 
   const { user, isAuthenticated, logout: storeLogout } = useAuthStore();
+  const isStaff = user?.role === 'staff' || user?.role === 'admin';
 
   // On other pages the Discover section lives on Home.
-  const discoverHref = useLocation().pathname === '/' ? '#discover' : '/#discover';
+  const isHome = useLocation().pathname === '/';
+  const { filters, setTab, scrollToDiscover } = useCatalogFilters();
+
+  const tabLinks: { tab: MovieStatus; label: string }[] = [
+    { tab: 'now_showing', label: 'Đang chiếu' },
+    { tab: 'coming_soon', label: 'Sắp chiếu' },
+  ];
+
+  const openTab = (e: React.MouseEvent, tab: MovieStatus) => {
+    setMobileMenuOpen(false);
+    if (!isHome) return; // plain navigation to /?tab=…#discover
+    e.preventDefault();
+    setTab(tab);
+    scrollToDiscover();
+  };
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
 
@@ -118,14 +136,23 @@ export const Navbar: React.FC<NavbarProps> = () => {
             </nav>
           </div>
 
-          {/* 2. Center Section: Search Bar & Genre Dropdown */}
-          <div className="hidden md:flex items-center justify-center gap-2.5 flex-1 max-w-[500px] mx-2">
-            <NavbarSearch className="flex-1 min-w-[200px] max-w-[360px]" />
-            <NavbarGenreDropdown />
+          {/* 2. Center Section: quick search ("/") */}
+          <div className="hidden md:flex items-center justify-center flex-1 max-w-[380px] mx-2">
+            <NavbarSearch className="flex-1 min-w-[200px]" />
           </div>
 
-          {/* 3. Right Action: User Menu / Sign In + Book Tickets + Responsive Menu Button */}
+          {/* 3. Right Action: quick booking + account + responsive menu buttons */}
           <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+            {/* Booked tickets: secondary icon button (signed-out visitors are sent to log in first) */}
+            <Link
+              to="/tickets"
+              title="Vé đã đặt"
+              aria-label="Vé đã đặt"
+              className="hidden sm:inline-flex items-center justify-center w-10 h-10 rounded-btn text-slate-200 hover:text-white hover:bg-white/10 border border-white/10 hover:border-white/20 transition-colors"
+            >
+              <Ticket className="w-4 h-4" />
+            </Link>
+
             {/* Account / User Button (sm:flex) */}
             <div className="hidden sm:flex items-center">
               {isAuthenticated && user ? (
@@ -200,6 +227,16 @@ export const Navbar: React.FC<NavbarProps> = () => {
                           <UserCircle className="w-3.5 h-3.5 text-cinema-muted" />
                           <span>Hồ sơ & Lịch sử đơn</span>
                         </Link>
+                        {isStaff && (
+                          <Link
+                            to="/staff/check-in"
+                            onClick={() => setUserMenuOpen(false)}
+                            className="flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-slate-200 hover:text-white hover:bg-white/10 transition-colors"
+                          >
+                            <ScanLine className="w-3.5 h-3.5 text-brand" />
+                            <span>Soát vé</span>
+                          </Link>
+                        )}
                       </div>
 
                       <div className="border-t border-white/10 pt-1">
@@ -218,21 +255,13 @@ export const Navbar: React.FC<NavbarProps> = () => {
               ) : (
                 <Link
                   to="/login"
-                  className="inline-flex items-center gap-2 px-3.5 h-10 text-xs font-semibold rounded-btn bg-white/5 hover:bg-white/10 text-cinema-text border border-white/10 hover:border-white/20 backdrop-blur-md transition-colors"
+                  className="inline-flex items-center gap-2 px-3.5 h-10 text-xs font-semibold rounded-btn bg-transparent hover:bg-white/5 text-cinema-text border border-white/20 hover:border-white/40 transition-colors"
                 >
                   <User className="w-3.5 h-3.5 text-cinema-muted" />
-                  <span>Sign In</span>
+                  <span>Đăng nhập</span>
                 </Link>
               )}
             </div>
-
-            {/* Book Tickets CTA (sm:inline-flex) */}
-            <a
-              href={discoverHref}
-              className="hidden sm:inline-flex items-center gap-1.5 px-4 h-10 text-xs font-bold uppercase tracking-wider rounded-btn bg-brand hover:bg-brand-600 text-white shadow-md shadow-brand/20 transition-all hover:shadow-brand/40"
-            >
-              <span>Book Tickets</span>
-            </a>
 
             {/* Mobile Search Toggle Button (<768px) */}
             <button
@@ -242,7 +271,7 @@ export const Navbar: React.FC<NavbarProps> = () => {
                 if (mobileMenuOpen) setMobileMenuOpen(false);
               }}
               className="md:hidden flex items-center justify-center w-10 h-10 rounded-btn text-cinema-muted hover:text-white hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-brand"
-              aria-label={mobileSearchOpen ? 'Close search' : 'Open search'}
+              aria-label={mobileSearchOpen ? 'Đóng tìm kiếm' : 'Mở tìm kiếm'}
             >
               <Search className="w-5 h-5" />
             </button>
@@ -255,7 +284,7 @@ export const Navbar: React.FC<NavbarProps> = () => {
                 if (mobileSearchOpen) setMobileSearchOpen(false);
               }}
               className="lg:hidden flex items-center justify-center w-10 h-10 rounded-btn text-cinema-muted hover:text-white hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-brand"
-              aria-label={mobileMenuOpen ? 'Close menu' : 'Open menu'}
+              aria-label={mobileMenuOpen ? 'Đóng menu' : 'Mở menu'}
             >
               {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
             </button>
@@ -266,18 +295,10 @@ export const Navbar: React.FC<NavbarProps> = () => {
       {/* 6. Mobile Collapsible Search Bar (Slides down below navbar) */}
       {mobileSearchOpen && (
         <div className="md:hidden border-b border-white/10 bg-[#070a1f]/95 backdrop-blur-2xl px-4 py-3 space-y-3 z-60 animate-fade-in shadow-xl">
-          <div className="flex items-center gap-2">
-            <div className="flex-1">
-              <NavbarSearch
-                isMobileOpen={mobileSearchOpen}
-                onCloseMobile={() => setMobileSearchOpen(false)}
-              />
-            </div>
-            <NavbarGenreDropdown
-              isMobileSheet={true}
-              onCloseMobile={() => setMobileSearchOpen(false)}
-            />
-          </div>
+          <NavbarSearch
+            isMobileOpen={mobileSearchOpen}
+            onCloseMobile={() => setMobileSearchOpen(false)}
+          />
         </div>
       )}
 
@@ -355,6 +376,16 @@ export const Navbar: React.FC<NavbarProps> = () => {
                   <UserCircle className="w-4 h-4 text-cinema-muted" />
                   <span>Hồ sơ & Lịch sử đơn</span>
                 </Link>
+                {isStaff && (
+                  <Link
+                    to="/staff/check-in"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex items-center gap-2 px-3 py-2.5 text-sm font-semibold rounded-btn bg-cinema-surface text-cinema-text border border-cinema-border hover:bg-cinema-hover"
+                  >
+                    <ScanLine className="w-4 h-4 text-brand" />
+                    <span>Soát vé</span>
+                  </Link>
+                )}
                 <button
                   type="button"
                   onClick={handleLogout}
@@ -369,17 +400,10 @@ export const Navbar: React.FC<NavbarProps> = () => {
                 <Link
                   to="/login"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="w-full py-2.5 text-center text-sm font-semibold rounded-btn bg-cinema-surface text-cinema-text border border-cinema-border"
+                  className="w-full py-2.5 text-center text-sm font-semibold rounded-btn bg-transparent text-cinema-text border border-white/20"
                 >
-                  Sign In
+                  Đăng nhập
                 </Link>
-                <a
-                  href={discoverHref}
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="w-full py-2.5 text-center text-sm font-bold uppercase tracking-wider rounded-btn bg-brand text-white shadow-md shadow-brand/30"
-                >
-                  Book Tickets
-                </a>
               </div>
             )}
           </div>
