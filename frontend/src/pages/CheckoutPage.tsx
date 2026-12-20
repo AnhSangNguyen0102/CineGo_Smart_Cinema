@@ -490,6 +490,9 @@ export const CheckoutPage: React.FC = () => {
         void queryClient.invalidateQueries({ queryKey: ['my-orders'] });
         void queryClient.invalidateQueries({ queryKey: ['order-detail'] });
         void queryClient.invalidateQueries({ queryKey: ['my-tickets'] });
+        void queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] });
+        void queryClient.invalidateQueries({ queryKey: ['admin-orders'] });
+        void queryClient.invalidateQueries({ queryKey: ['admin-showtimes'] });
         leavingRef.current = true;
         reset();
         const ticketCodesParam = res.ticket_codes?.length

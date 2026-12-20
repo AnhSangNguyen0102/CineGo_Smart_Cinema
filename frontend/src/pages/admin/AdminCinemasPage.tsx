@@ -13,6 +13,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import AdminLayout from '../../components/admin/AdminLayout';
+import AdminModal from '../../components/admin/AdminModal';
 import {
   listAdminCinemas,
   createAdminCinema,
@@ -914,138 +915,138 @@ export const AdminCinemasPage: React.FC = () => {
       )}
 
       {/* Cinema Modal */}
-      {cinemaModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md rounded-2xl border border-cinema-border bg-cinema-surface p-6 space-y-4 shadow-2xl">
-            <h3 className="text-lg font-extrabold text-white">
-              {editingCinema ? 'Cập nhật cụm rạp' : 'Thêm cụm rạp mới'}
-            </h3>
-            <div className="space-y-3 text-sm">
-              <div>
-                <label className="block text-xs font-semibold text-cinema-muted mb-1">Tên rạp *</label>
-                <input
-                  type="text"
-                  value={cinemaName}
-                  onChange={(e) => setCinemaName(e.target.value)}
-                  className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3.5 py-2 text-white"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-cinema-muted mb-1">Địa chỉ *</label>
-                <input
-                  type="text"
-                  value={cinemaAddress}
-                  onChange={(e) => setCinemaAddress(e.target.value)}
-                  className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3.5 py-2 text-white"
-                />
-              </div>
-              {editingCinema && (
-                <div>
-                  <label className="block text-xs font-semibold text-cinema-muted mb-1">Trạng thái</label>
-                  <select
-                    value={cinemaStatus}
-                    onChange={(e) => setCinemaStatus(e.target.value as 'active' | 'inactive')}
-                    className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3.5 py-2 text-white"
-                  >
-                    <option value="active">active</option>
-                    <option value="inactive">inactive</option>
-                  </select>
-                </div>
-              )}
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setCinemaModal(false)}
-                className="rounded-btn border border-cinema-border px-4 py-2 text-xs font-bold text-cinema-muted"
-              >
-                Hủy
-              </button>
-              <button
-                type="button"
-                disabled={cinemaMutation.isPending}
-                onClick={() => cinemaMutation.mutate()}
-                className="rounded-btn bg-brand px-4 py-2 text-xs font-bold text-white"
-              >
-                Lưu
-              </button>
-            </div>
+      <AdminModal
+        isOpen={cinemaModal}
+        onClose={() => setCinemaModal(false)}
+        title={editingCinema ? 'Cập nhật cụm rạp' : 'Thêm cụm rạp mới'}
+        maxWidthClass="max-w-md"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setCinemaModal(false)}
+              className="rounded-btn border border-cinema-border px-4 py-2 text-xs font-bold text-cinema-muted hover:text-white"
+            >
+              Hủy
+            </button>
+            <button
+              type="button"
+              disabled={cinemaMutation.isPending}
+              onClick={() => cinemaMutation.mutate()}
+              className="rounded-btn bg-brand px-4 py-2 text-xs font-bold text-white hover:bg-brand/90 disabled:opacity-60"
+            >
+              Lưu
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3 text-sm">
+          <div>
+            <label className="block text-xs font-semibold text-cinema-muted mb-1">Tên rạp *</label>
+            <input
+              type="text"
+              value={cinemaName}
+              onChange={(e) => setCinemaName(e.target.value)}
+              className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3.5 py-2 text-white"
+            />
           </div>
+          <div>
+            <label className="block text-xs font-semibold text-cinema-muted mb-1">Địa chỉ *</label>
+            <input
+              type="text"
+              value={cinemaAddress}
+              onChange={(e) => setCinemaAddress(e.target.value)}
+              className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3.5 py-2 text-white"
+            />
+          </div>
+          {editingCinema && (
+            <div>
+              <label className="block text-xs font-semibold text-cinema-muted mb-1">Trạng thái</label>
+              <select
+                value={cinemaStatus}
+                onChange={(e) => setCinemaStatus(e.target.value as 'active' | 'inactive')}
+                className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3.5 py-2 text-white"
+              >
+                <option value="active">active</option>
+                <option value="inactive">inactive</option>
+              </select>
+            </div>
+          )}
         </div>
-      )}
+      </AdminModal>
 
       {/* Hall Modal */}
-      {hallModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md rounded-2xl border border-cinema-border bg-cinema-surface p-6 space-y-4 shadow-2xl">
-            <h3 className="text-lg font-extrabold text-white">
-              {editingHall ? 'Chỉnh sửa phòng chiếu' : 'Thêm phòng chiếu mới'}
-            </h3>
-            <div className="space-y-3 text-sm">
-              <div>
-                <label className="block text-xs font-semibold text-cinema-muted mb-1">Tên phòng *</label>
-                <input
-                  type="text"
-                  value={hallName}
-                  onChange={(e) => setHallName(e.target.value)}
-                  placeholder="Hall 4 - IMAX"
-                  className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3.5 py-2 text-white"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-cinema-muted mb-1">Loại phòng</label>
-                <input
-                  type="text"
-                  value={hallType}
-                  onChange={(e) => setHallType(e.target.value)}
-                  className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3.5 py-2 text-white"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-cinema-muted mb-1">Số hàng</label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={26}
-                    value={hallRows}
-                    onChange={(e) => setHallRows(e.target.value)}
-                    className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3.5 py-2 text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-cinema-muted mb-1">Số cột</label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={40}
-                    value={hallCols}
-                    onChange={(e) => setHallCols(e.target.value)}
-                    className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3.5 py-2 text-white"
-                  />
-                </div>
-              </div>
+      <AdminModal
+        isOpen={hallModal}
+        onClose={() => setHallModal(false)}
+        title={editingHall ? 'Chỉnh sửa phòng chiếu' : 'Thêm phòng chiếu mới'}
+        maxWidthClass="max-w-md"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setHallModal(false)}
+              className="rounded-btn border border-cinema-border px-4 py-2 text-xs font-bold text-cinema-muted hover:text-white"
+            >
+              Hủy
+            </button>
+            <button
+              type="button"
+              disabled={hallMutation.isPending}
+              onClick={() => hallMutation.mutate()}
+              className="rounded-btn bg-brand px-4 py-2 text-xs font-bold text-white hover:bg-brand/90 disabled:opacity-60"
+            >
+              {editingHall ? 'Lưu thay đổi' : 'Tạo phòng'}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3 text-sm">
+          <div>
+            <label className="block text-xs font-semibold text-cinema-muted mb-1">Tên phòng *</label>
+            <input
+              type="text"
+              value={hallName}
+              onChange={(e) => setHallName(e.target.value)}
+              placeholder="Hall 4 - IMAX"
+              className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3.5 py-2 text-white"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-cinema-muted mb-1">Loại phòng</label>
+            <input
+              type="text"
+              value={hallType}
+              onChange={(e) => setHallType(e.target.value)}
+              className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3.5 py-2 text-white"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-cinema-muted mb-1">Số hàng</label>
+              <input
+                type="number"
+                min={1}
+                max={26}
+                value={hallRows}
+                onChange={(e) => setHallRows(e.target.value)}
+                className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3.5 py-2 text-white"
+              />
             </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setHallModal(false)}
-                className="rounded-btn border border-cinema-border px-4 py-2 text-xs font-bold text-cinema-muted"
-              >
-                Hủy
-              </button>
-              <button
-                type="button"
-                disabled={hallMutation.isPending}
-                onClick={() => hallMutation.mutate()}
-                className="rounded-btn bg-brand px-4 py-2 text-xs font-bold text-white"
-              >
-                {editingHall ? 'Lưu thay đổi' : 'Tạo phòng'}
-              </button>
+            <div>
+              <label className="block text-xs font-semibold text-cinema-muted mb-1">Số cột</label>
+              <input
+                type="number"
+                min={1}
+                max={40}
+                value={hallCols}
+                onChange={(e) => setHallCols(e.target.value)}
+                className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3.5 py-2 text-white"
+              />
             </div>
           </div>
         </div>
-      )}
+      </AdminModal>
     </AdminLayout>
   );
 };

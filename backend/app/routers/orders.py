@@ -122,6 +122,140 @@ def _admin_order_response(db: Session, order: Order) -> AdminOrderOut:
     return AdminOrderOut(**_build_order_fields(db, order, include_ticket_codes=False))
 
 
+def _batch_admin_order_responses(db: Session, orders: list[Order]) -> list[AdminOrderOut]:
+    if not orders:
+        return []
+
+    order_ids = [o.id for o in orders]
+    showtime_ids = list({o.showtime_id for o in orders})
+    user_ids = list({o.user_id for o in orders})
+
+    items_by_order: dict[uuid.UUID, list[OrderItem]] = {}
+    all_food_ids: set[uuid.UUID] = set()
+    for item in db.scalars(select(OrderItem).where(OrderItem.order_id.in_(order_ids))).all():
+        items_by_order.setdefault(item.order_id, []).append(item)
+        all_food_ids.add(item.ref_id)
+
+    holds_by_order: dict[uuid.UUID, list[SeatHold]] = {}
+    all_seat_ids: set[uuid.UUID] = set()
+    for hold in db.scalars(select(SeatHold).where(SeatHold.order_id.in_(order_ids))).all():
+        holds_by_order.setdefault(hold.order_id, []).append(hold)
+        all_seat_ids.add(hold.seat_id)
+
+    orders_without_holds = [o.id for o in orders if not holds_by_order.get(o.id)]
+    tickets_by_order: dict[uuid.UUID, list[Ticket]] = {}
+    if orders_without_holds:
+        for ticket in db.scalars(select(Ticket).where(Ticket.order_id.in_(orders_without_holds))).all():
+            tickets_by_order.setdefault(ticket.order_id, []).append(ticket)
+            all_seat_ids.add(ticket.seat_id)
+
+    seat_map = (
+        {
+            s.id: s
+            for s in db.scalars(select(Seat).where(Seat.id.in_(all_seat_ids))).all()
+        }
+        if all_seat_ids
+        else {}
+    )
+    food_map = (
+        {
+            f.id: f.name
+            for f in db.scalars(select(FoodItem).where(FoodItem.id.in_(all_food_ids))).all()
+        }
+        if all_food_ids
+        else {}
+    )
+    showtime_map = (
+        {
+            st.id: st
+            for st in db.scalars(select(Showtime).where(Showtime.id.in_(showtime_ids))).all()
+        }
+        if showtime_ids
+        else {}
+    )
+    movie_ids = list({st.movie_id for st in showtime_map.values()})
+    hall_ids = list({st.hall_id for st in showtime_map.values()})
+
+    movie_map = (
+        {m.id: m for m in db.scalars(select(Movie).where(Movie.id.in_(movie_ids))).all()}
+        if movie_ids
+        else {}
+    )
+    hall_map = (
+        {h.id: h for h in db.scalars(select(Hall).where(Hall.id.in_(hall_ids))).all()}
+        if hall_ids
+        else {}
+    )
+    cinema_ids = list({h.cinema_id for h in hall_map.values()})
+    cinema_map = (
+        {c.id: c for c in db.scalars(select(Cinema).where(Cinema.id.in_(cinema_ids))).all()}
+        if cinema_ids
+        else {}
+    )
+    user_map = (
+        {u.id: u for u in db.scalars(select(User).where(User.id.in_(user_ids))).all()}
+        if user_ids
+        else {}
+    )
+
+    results: list[AdminOrderOut] = []
+    for order in orders:
+        holds = holds_by_order.get(order.id, [])
+        if holds:
+            seat_ids = [h.seat_id for h in holds]
+        else:
+            seat_ids = [t.seat_id for t in tickets_by_order.get(order.id, [])]
+
+        seat_objs = sorted(
+            (seat_map[sid] for sid in seat_ids if sid in seat_map),
+            key=lambda s: (s.row_label, s.seat_number),
+        )
+        seat_labels = [f"{s.row_label}{s.seat_number}" for s in seat_objs]
+
+        showtime = showtime_map.get(order.showtime_id)
+        movie = movie_map.get(showtime.movie_id) if showtime else None
+        hall = hall_map.get(showtime.hall_id) if showtime else None
+        cinema = cinema_map.get(hall.cinema_id) if hall else None
+        owner = user_map.get(order.user_id)
+
+        item_outs = [
+            OrderItemOut(
+                id=item.id,
+                item_type=item.item_type,
+                ref_id=item.ref_id,
+                item_name=food_map.get(item.ref_id),
+                quantity=item.quantity,
+                unit_price=item.unit_price,
+                amount=item.amount,
+            )
+            for item in items_by_order.get(order.id, [])
+        ]
+
+        results.append(
+            AdminOrderOut(
+                id=order.id,
+                order_code=order.order_code,
+                showtime_id=order.showtime_id,
+                movie_title=movie.title if movie else None,
+                cinema_name=cinema.name if cinema else None,
+                hall_name=hall.name if hall else None,
+                showtime_start_at=showtime.start_at if showtime else None,
+                subtotal=order.subtotal,
+                discount=order.discount,
+                total=order.total,
+                payment_status=order.payment_status,
+                order_status=order.order_status,
+                created_at=order.created_at,
+                items=item_outs,
+                seat_ids=seat_ids,
+                seat_labels=seat_labels,
+                user_email=owner.email if owner else None,
+                user_full_name=owner.full_name if owner else None,
+            )
+        )
+    return results
+
+
 def _order_response(db: Session, order: Order) -> OrderOut:
     return OrderOut(**_build_order_fields(db, order, include_ticket_codes=True))
 

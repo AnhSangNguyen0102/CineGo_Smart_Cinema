@@ -1,8 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, CalendarClock, Pencil, XCircle, Loader2, AlertCircle, X, Armchair } from 'lucide-react';
+import { Plus, CalendarClock, Pencil, XCircle, Loader2, AlertCircle, Armchair } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import AdminLayout from '../../components/admin/AdminLayout';
+import AdminModal from '../../components/admin/AdminModal';
 import {
   listAdminShowtimes,
   listAdminMovies,
@@ -14,13 +15,52 @@ import {
 } from '../../api/admin';
 import { formatCurrencyVND, formatVietnamDateTime } from '../../utils/formatters';
 
-function toLocalDateTimeInput(iso?: string): string {
+const HOURS = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'));
+const MINUTES = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'));
+
+interface VnDateTimeParts {
+  date: string;
+  hour: string;
+  minute: string;
+}
+
+function isoToVnParts(iso?: string): VnDateTimeParts {
   const d = iso ? new Date(iso) : new Date(Date.now() + 24 * 3600 * 1000);
-  if (isNaN(d.getTime())) return '';
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(
-    d.getMinutes()
-  )}`;
+  if (isNaN(d.getTime())) {
+    return { date: '', hour: '10', minute: '00' };
+  }
+  const formatter = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+  const parts = formatter.formatToParts(d);
+  const get = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value || '';
+  const rawHour = get('hour');
+  const hour = rawHour === '24' ? '00' : rawHour.padStart(2, '0');
+  return {
+    date: `${get('year')}-${get('month')}-${get('day')}`,
+    hour,
+    minute: get('minute').padStart(2, '0'),
+  };
+}
+
+function vnPartsToIso(parts: VnDateTimeParts): string | null {
+  if (!parts.date || !/^\d{4}-\d{2}-\d{2}$/.test(parts.date)) return null;
+  const hh = parts.hour.padStart(2, '0');
+  const mm = parts.minute.padStart(2, '0');
+  const d = new Date(`${parts.date}T${hh}:${mm}:00+07:00`);
+  return isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+function formatVnPartsDisplay(parts: VnDateTimeParts): string {
+  if (!parts.date) return '—';
+  const [y, m, d] = parts.date.split('-');
+  return `${d}/${m}/${y} ${parts.hour.padStart(2, '0')}:${parts.minute.padStart(2, '0')}`;
 }
 
 const SHOWTIME_BADGE: Record<string, string> = {
@@ -39,8 +79,8 @@ export const AdminShowtimesPage: React.FC = () => {
   const [editingShowtime, setEditingShowtime] = useState<AdminShowtime | null>(null);
   const [movieId, setMovieId] = useState('');
   const [hallId, setHallId] = useState('');
-  const [startLocal, setStartLocal] = useState('');
-  const [endLocal, setEndLocal] = useState('');
+  const [startParts, setStartParts] = useState<VnDateTimeParts>({ date: '', hour: '10', minute: '00' });
+  const [endParts, setEndParts] = useState<VnDateTimeParts>({ date: '', hour: '12', minute: '00' });
   const [basePrice, setBasePrice] = useState('95000');
   const [language, setLanguage] = useState('English');
   const [formError, setFormError] = useState<string | null>(null);
@@ -78,24 +118,44 @@ export const AdminShowtimesPage: React.FC = () => {
     [cinemas]
   );
 
-  const computeEndLocal = (selectedMovieId: string, startValue: string) => {
+  const selectedMovie = useMemo(
+    () => movies.find((m) => m.id === movieId) || null,
+    [movies, movieId]
+  );
+
+  const computeEndParts = (selectedMovieId: string, startValue: VnDateTimeParts): VnDateTimeParts | null => {
     const movie = movies.find((m) => m.id === selectedMovieId);
-    if (!movie || !startValue) return '';
-    const startMs = new Date(startValue).getTime();
-    if (isNaN(startMs)) return '';
-    const endMs = startMs + (movie.duration_minutes + 15) * 60 * 1000;
-    return toLocalDateTimeInput(new Date(endMs).toISOString());
+    const startIso = vnPartsToIso(startValue);
+    if (!movie || !startIso) return null;
+    const endMs = new Date(startIso).getTime() + (movie.duration_minutes + 15) * 60 * 1000;
+    return isoToVnParts(new Date(endMs).toISOString());
   };
+
+  const durationSummary = useMemo(() => {
+    const startIso = vnPartsToIso(startParts);
+    const endIso = vnPartsToIso(endParts);
+    if (!startIso || !endIso) return null;
+    const diffMinutes = Math.round((new Date(endIso).getTime() - new Date(startIso).getTime()) / 60000);
+    const required = selectedMovie?.duration_minutes ?? 0;
+    const valid = diffMinutes > 0 && (required === 0 || diffMinutes >= required);
+    return {
+      diffMinutes,
+      required,
+      valid,
+      startLabel: formatVnPartsDisplay(startParts),
+      endLabel: formatVnPartsDisplay(endParts),
+    };
+  }, [startParts, endParts, selectedMovie]);
 
   const openCreateModal = () => {
     const defaultMovie = movies[0]?.id || '';
     const defaultHall = allHalls[0]?.id || '';
-    const defaultStart = toLocalDateTimeInput();
+    const defaultStart = isoToVnParts();
     setEditingShowtime(null);
     setMovieId(defaultMovie);
     setHallId(defaultHall);
-    setStartLocal(defaultStart);
-    setEndLocal(computeEndLocal(defaultMovie, defaultStart) || defaultStart);
+    setStartParts(defaultStart);
+    setEndParts(computeEndParts(defaultMovie, defaultStart) || defaultStart);
     setBasePrice('95000');
     setLanguage(movies[0]?.language || 'English');
     setFormError(null);
@@ -106,8 +166,8 @@ export const AdminShowtimesPage: React.FC = () => {
     setEditingShowtime(st);
     setMovieId(st.movie_id);
     setHallId(st.hall_id);
-    setStartLocal(toLocalDateTimeInput(st.start_at));
-    setEndLocal(toLocalDateTimeInput(st.end_at));
+    setStartParts(isoToVnParts(st.start_at));
+    setEndParts(isoToVnParts(st.end_at));
     setBasePrice(String(st.base_price));
     setLanguage(st.language || '');
     setFormError(null);
@@ -117,11 +177,19 @@ export const AdminShowtimesPage: React.FC = () => {
   const saveMutation = useMutation({
     mutationFn: async () => {
       if (!movieId || !hallId) throw new Error('Vui lòng chọn phim và phòng chiếu.');
-      if (!startLocal || !endLocal) throw new Error('Vui lòng chọn thời gian bắt đầu và kết thúc.');
-      const startIso = new Date(startLocal).toISOString();
-      const endIso = new Date(endLocal).toISOString();
-      if (new Date(endIso) <= new Date(startIso)) {
+      const startIso = vnPartsToIso(startParts);
+      const endIso = vnPartsToIso(endParts);
+      if (!startIso || !endIso) {
+        throw new Error('Vui lòng chọn đầy đủ ngày và giờ bắt đầu / kết thúc.');
+      }
+      const diffMinutes = Math.round((new Date(endIso).getTime() - new Date(startIso).getTime()) / 60000);
+      if (diffMinutes <= 0) {
         throw new Error('Thời gian kết thúc phải sau thời gian bắt đầu.');
+      }
+      if (selectedMovie && diffMinutes < selectedMovie.duration_minutes) {
+        throw new Error(
+          `Thời lượng suất chiếu (${diffMinutes} phút) ngắn hơn thời lượng phim (${selectedMovie.duration_minutes} phút). Vui lòng điều chỉnh giờ kết thúc.`
+        );
       }
 
       const payload = {
@@ -140,6 +208,7 @@ export const AdminShowtimesPage: React.FC = () => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin-showtimes'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] });
       setModalOpen(false);
       setFormError(null);
     },
@@ -299,147 +368,239 @@ export const AdminShowtimesPage: React.FC = () => {
       </section>
 
       {/* Create/Edit Showtime Modal */}
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-          <div className="w-full max-w-lg rounded-2xl border border-cinema-border bg-cinema-surface p-6 space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-cinema-border pb-3">
-              <h2 className="text-lg font-extrabold text-white">
-                {editingShowtime ? 'Cập nhật suất chiếu' : 'Tạo suất chiếu mới'}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setModalOpen(false)}
-                className="text-cinema-muted hover:text-white"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
+      <AdminModal
+        isOpen={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title={editingShowtime ? 'Cập nhật suất chiếu' : 'Tạo suất chiếu mới'}
+        maxWidthClass="max-w-lg"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setModalOpen(false)}
+              className="rounded-btn border border-cinema-border px-4 py-2 text-xs font-bold text-cinema-muted hover:text-white"
+            >
+              Hủy
+            </button>
+            <button
+              type="button"
+              disabled={saveMutation.isPending}
+              onClick={() => saveMutation.mutate()}
+              className="inline-flex items-center gap-1.5 rounded-btn bg-brand px-4 py-2 text-xs font-bold text-white hover:bg-brand/90 disabled:opacity-60"
+            >
+              {saveMutation.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              Lưu suất chiếu
+            </button>
+          </>
+        }
+      >
+        {formError && (
+          <div className="flex items-center gap-2 rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-200">
+            <AlertCircle className="h-4 w-4 text-red-400 shrink-0" />
+            <span>{formError}</span>
+          </div>
+        )}
 
-            {formError && (
-              <div className="flex items-center gap-2 rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-200">
-                <AlertCircle className="h-4 w-4 text-red-400 shrink-0" />
-                <span>{formError}</span>
-              </div>
-            )}
+        <div className="space-y-3.5 text-sm">
+          <div>
+            <label className="block text-xs font-semibold text-cinema-muted mb-1">Phim *</label>
+            <select
+              value={movieId}
+              onChange={(e) => {
+                const nextMovie = e.target.value;
+                setMovieId(nextMovie);
+                const autoEnd = computeEndParts(nextMovie, startParts);
+                if (autoEnd) setEndParts(autoEnd);
+              }}
+              className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3.5 py-2 text-white"
+            >
+              {movies.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.title} ({m.duration_minutes}p)
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-cinema-muted mb-1">Phòng chiếu *</label>
+            <select
+              value={hallId}
+              onChange={(e) => setHallId(e.target.value)}
+              className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3.5 py-2 text-white"
+            >
+              {allHalls.map((h) => (
+                <option key={h.id} value={h.id}>
+                  {h.label}
+                </option>
+              ))}
+            </select>
+          </div>
 
-            <div className="space-y-3 text-sm">
-              <div>
-                <label className="block text-xs font-semibold text-cinema-muted mb-1">Phim *</label>
-                <select
-                  value={movieId}
-                  onChange={(e) => {
-                    const nextMovie = e.target.value;
-                    setMovieId(nextMovie);
-                    const autoEnd = computeEndLocal(nextMovie, startLocal);
-                    if (autoEnd) setEndLocal(autoEnd);
+          <div className="space-y-3 rounded-xl border border-cinema-border/70 bg-cinema-dark/50 p-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-white">Lịch chiếu (Giờ Việt Nam 24h · UTC+7)</span>
+              {selectedMovie && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const autoEnd = computeEndParts(movieId, startParts);
+                    if (autoEnd) {
+                      setEndParts(autoEnd);
+                      setFormError(null);
+                    }
                   }}
-                  className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3.5 py-2 text-white"
+                  className="rounded-lg border border-brand/40 bg-brand/15 px-2.5 py-1 text-[11px] font-semibold text-brand hover:bg-brand/25 transition"
                 >
-                  {movies.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.title} ({m.duration_minutes}p)
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-cinema-muted mb-1">Phòng chiếu *</label>
+                  Tự tính (+15p dọn phòng)
+                </button>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-cinema-muted mb-1">Giờ bắt đầu *</label>
+              <div className="grid grid-cols-12 gap-2">
+                <input
+                  type="date"
+                  aria-label="Ngày bắt đầu"
+                  value={startParts.date}
+                  onChange={(e) => {
+                    const nextStart = { ...startParts, date: e.target.value };
+                    setStartParts(nextStart);
+                    const autoEnd = computeEndParts(movieId, nextStart);
+                    if (autoEnd) setEndParts(autoEnd);
+                  }}
+                  className="col-span-6 rounded-xl border border-cinema-border bg-cinema-dark px-3 py-2 text-xs text-white"
+                />
                 <select
-                  value={hallId}
-                  onChange={(e) => setHallId(e.target.value)}
-                  className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3.5 py-2 text-white"
+                  aria-label="Giờ bắt đầu (24h)"
+                  value={startParts.hour}
+                  onChange={(e) => {
+                    const nextStart = { ...startParts, hour: e.target.value };
+                    setStartParts(nextStart);
+                    const autoEnd = computeEndParts(movieId, nextStart);
+                    if (autoEnd) setEndParts(autoEnd);
+                  }}
+                  className="col-span-3 rounded-xl border border-cinema-border bg-cinema-dark px-2 py-2 text-xs text-white"
                 >
-                  {allHalls.map((h) => (
-                    <option key={h.id} value={h.id}>
-                      {h.label}
+                  {HOURS.map((h) => (
+                    <option key={h} value={h}>
+                      {h}h
                     </option>
                   ))}
                 </select>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-cinema-muted mb-1">Giờ bắt đầu *</label>
-                  <input
-                    type="datetime-local"
-                    value={startLocal}
-                    onChange={(e) => {
-                      const v = e.target.value;
-                      setStartLocal(v);
-                      const autoEnd = computeEndLocal(movieId, v);
-                      if (autoEnd) setEndLocal(autoEnd);
-                    }}
-                    className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3 py-2 text-white text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-cinema-muted mb-1">Giờ kết thúc *</label>
-                  <input
-                    type="datetime-local"
-                    value={endLocal}
-                    onChange={(e) => setEndLocal(e.target.value)}
-                    className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3 py-2 text-white text-xs"
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-cinema-muted mb-1">Giá vé cơ bản (VNĐ)</label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={basePrice}
-                    onChange={(e) => setBasePrice(e.target.value)}
-                    className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3.5 py-2 text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-cinema-muted mb-1">Ngôn ngữ / Phụ đề</label>
-                  <input
-                    type="text"
-                    value={language}
-                    onChange={(e) => setLanguage(e.target.value)}
-                    className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3.5 py-2 text-white"
-                  />
-                </div>
+                <select
+                  aria-label="Phút bắt đầu"
+                  value={startParts.minute}
+                  onChange={(e) => {
+                    const nextStart = { ...startParts, minute: e.target.value };
+                    setStartParts(nextStart);
+                    const autoEnd = computeEndParts(movieId, nextStart);
+                    if (autoEnd) setEndParts(autoEnd);
+                  }}
+                  className="col-span-3 rounded-xl border border-cinema-border bg-cinema-dark px-2 py-2 text-xs text-white"
+                >
+                  {MINUTES.map((m) => (
+                    <option key={m} value={m}>
+                      {m}p
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
 
-            <div className="flex justify-end gap-2 pt-2 border-t border-cinema-border">
-              <button
-                type="button"
-                onClick={() => setModalOpen(false)}
-                className="rounded-btn border border-cinema-border px-4 py-2 text-xs font-bold text-cinema-muted"
+            <div>
+              <label className="block text-xs font-semibold text-cinema-muted mb-1">Giờ kết thúc *</label>
+              <div className="grid grid-cols-12 gap-2">
+                <input
+                  type="date"
+                  aria-label="Ngày kết thúc"
+                  value={endParts.date}
+                  onChange={(e) => setEndParts({ ...endParts, date: e.target.value })}
+                  className="col-span-6 rounded-xl border border-cinema-border bg-cinema-dark px-3 py-2 text-xs text-white"
+                />
+                <select
+                  aria-label="Giờ kết thúc (24h)"
+                  value={endParts.hour}
+                  onChange={(e) => setEndParts({ ...endParts, hour: e.target.value })}
+                  className="col-span-3 rounded-xl border border-cinema-border bg-cinema-dark px-2 py-2 text-xs text-white"
+                >
+                  {HOURS.map((h) => (
+                    <option key={h} value={h}>
+                      {h}h
+                    </option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Phút kết thúc"
+                  value={endParts.minute}
+                  onChange={(e) => setEndParts({ ...endParts, minute: e.target.value })}
+                  className="col-span-3 rounded-xl border border-cinema-border bg-cinema-dark px-2 py-2 text-xs text-white"
+                >
+                  {MINUTES.map((m) => (
+                    <option key={m} value={m}>
+                      {m}p
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {durationSummary && (
+              <p
+                className={`text-[11px] font-medium ${
+                  durationSummary.valid ? 'text-emerald-300' : 'text-red-300'
+                }`}
               >
-                Hủy
-              </button>
-              <button
-                type="button"
-                disabled={saveMutation.isPending}
-                onClick={() => saveMutation.mutate()}
-                className="inline-flex items-center gap-1.5 rounded-btn bg-brand px-4 py-2 text-xs font-bold text-white"
-              >
-                {saveMutation.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                Lưu suất chiếu
-              </button>
+                {durationSummary.startLabel} → {durationSummary.endLabel} ({durationSummary.diffMinutes} phút
+                {durationSummary.required > 0
+                  ? ` · Phim ${durationSummary.required} phút${
+                      durationSummary.diffMinutes >= durationSummary.required
+                        ? ` + ${durationSummary.diffMinutes - durationSummary.required} phút dọn phòng`
+                        : ' — chưa đủ thời lượng phim'
+                    }`
+                  : ''}
+                )
+              </p>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-cinema-muted mb-1">Giá vé cơ bản (VNĐ)</label>
+              <input
+                type="number"
+                min={0}
+                value={basePrice}
+                onChange={(e) => setBasePrice(e.target.value)}
+                className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3.5 py-2 text-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-cinema-muted mb-1">Ngôn ngữ / Phụ đề</label>
+              <input
+                type="text"
+                value={language}
+                onChange={(e) => setLanguage(e.target.value)}
+                className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3.5 py-2 text-white"
+              />
             </div>
           </div>
         </div>
-      )}
+      </AdminModal>
 
       {/* Cancel Confirm */}
-      {confirmCancel && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md rounded-2xl border border-cinema-border bg-cinema-surface p-6 space-y-4 shadow-2xl">
-            <h3 className="text-lg font-extrabold text-white">Xác nhận hủy suất chiếu</h3>
-            <p className="text-sm text-cinema-muted">
-              Hủy suất chiếu <strong className="text-white">{confirmCancel.movie_title}</strong> lúc{' '}
-              {formatVietnamDateTime(confirmCancel.start_at)}?
-            </p>
-            <div className="flex justify-end gap-2">
+      <AdminModal
+        isOpen={Boolean(confirmCancel)}
+        onClose={() => setConfirmCancel(null)}
+        title="Xác nhận hủy suất chiếu"
+        maxWidthClass="max-w-md"
+        footer={
+          confirmCancel && (
+            <>
               <button
                 type="button"
                 onClick={() => setConfirmCancel(null)}
-                className="rounded-btn border border-cinema-border px-4 py-2 text-xs font-bold text-cinema-muted"
+                className="rounded-btn border border-cinema-border px-4 py-2 text-xs font-bold text-cinema-muted hover:text-white"
               >
                 Đóng
               </button>
@@ -447,14 +608,21 @@ export const AdminShowtimesPage: React.FC = () => {
                 type="button"
                 disabled={cancelMutation.isPending}
                 onClick={() => cancelMutation.mutate(confirmCancel.id)}
-                className="rounded-btn bg-red-600 px-4 py-2 text-xs font-bold text-white"
+                className="rounded-btn bg-red-600 px-4 py-2 text-xs font-bold text-white hover:bg-red-500 disabled:opacity-60"
               >
                 Xác nhận hủy
               </button>
-            </div>
-          </div>
-        </div>
-      )}
+            </>
+          )
+        }
+      >
+        {confirmCancel && (
+          <p className="text-sm text-cinema-muted">
+            Hủy suất chiếu <strong className="text-white">{confirmCancel.movie_title}</strong> lúc{' '}
+            {formatVietnamDateTime(confirmCancel.start_at)}?
+          </p>
+        )}
+      </AdminModal>
     </AdminLayout>
   );
 };

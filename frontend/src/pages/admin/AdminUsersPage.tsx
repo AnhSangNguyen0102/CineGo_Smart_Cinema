@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Search, Users, ShieldCheck, Loader2, X, AlertCircle } from 'lucide-react';
+import { Search, Users, ShieldCheck, Loader2, AlertCircle } from 'lucide-react';
 import AdminLayout from '../../components/admin/AdminLayout';
+import AdminModal from '../../components/admin/AdminModal';
 import { listAdminUsers, updateAdminUser } from '../../api/admin';
 import { UserPublic } from '../../types/auth';
 import { useAuthStore } from '../../store/authStore';
@@ -163,17 +164,33 @@ export const AdminUsersPage: React.FC = () => {
         )}
       </section>
 
-      {editingUser && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md rounded-2xl border border-cinema-border bg-cinema-surface p-6 space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-cinema-border pb-3">
-              <h3 className="text-lg font-extrabold text-white">
-                Cập nhật quyền: {editingUser.full_name}
-              </h3>
-              <button type="button" onClick={() => setEditingUser(null)} className="text-cinema-muted">
-                <X className="h-5 w-5" />
-              </button>
-            </div>
+      <AdminModal
+        isOpen={Boolean(editingUser)}
+        onClose={() => setEditingUser(null)}
+        title={editingUser ? `Cập nhật quyền: ${editingUser.full_name}` : ''}
+        maxWidthClass="max-w-md"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setEditingUser(null)}
+              className="rounded-btn border border-cinema-border px-4 py-2 text-xs font-bold text-cinema-muted hover:text-white"
+            >
+              Hủy
+            </button>
+            <button
+              type="button"
+              disabled={updateMutation.isPending}
+              onClick={() => updateMutation.mutate()}
+              className="rounded-btn bg-brand px-4 py-2 text-xs font-bold text-white hover:bg-brand/90 disabled:opacity-60"
+            >
+              Lưu phân quyền
+            </button>
+          </>
+        }
+      >
+        {editingUser && (
+          <>
             {formError && (
               <div className="flex items-center gap-2 rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-200">
                 <AlertCircle className="h-4 w-4 text-red-400 shrink-0" />
@@ -208,26 +225,9 @@ export const AdminUsersPage: React.FC = () => {
                 </select>
               </div>
             </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setEditingUser(null)}
-                className="rounded-btn border border-cinema-border px-4 py-2 text-xs font-bold text-cinema-muted"
-              >
-                Hủy
-              </button>
-              <button
-                type="button"
-                disabled={updateMutation.isPending}
-                onClick={() => updateMutation.mutate()}
-                className="rounded-btn bg-brand px-4 py-2 text-xs font-bold text-white"
-              >
-                Lưu phân quyền
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </AdminModal>
     </AdminLayout>
   );
 };

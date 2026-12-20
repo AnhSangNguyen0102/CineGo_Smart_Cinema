@@ -65,7 +65,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
                 </div>
               </div>
 
-              <nav className="flex lg:flex-col gap-1.5 overflow-x-auto pb-1 lg:pb-0">
+              <nav className="flex lg:flex-col gap-1.5 overflow-x-auto no-scrollbar pb-1 lg:pb-0">
                 {ADMIN_NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
                   <NavLink
                     key={to}
@@ -114,7 +114,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
         </div>
       </div>
 
-      <div className="relative z-10">
+      <div className="relative z-0">
         <Footer />
       </div>
     </div>

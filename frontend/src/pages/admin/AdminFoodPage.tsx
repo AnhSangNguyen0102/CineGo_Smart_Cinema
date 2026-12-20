@@ -7,9 +7,9 @@ import {
   Pencil,
   Loader2,
   AlertCircle,
-  X,
 } from 'lucide-react';
 import AdminLayout from '../../components/admin/AdminLayout';
+import AdminModal from '../../components/admin/AdminModal';
 import {
   listAdminFood,
   createAdminFood,
@@ -350,239 +350,229 @@ export const AdminFoodPage: React.FC = () => {
       )}
 
       {/* Food Modal */}
-      {foodModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md rounded-2xl border border-cinema-border bg-cinema-surface p-6 space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-cinema-border pb-3">
-              <h3 className="text-lg font-extrabold text-white">
-                {editingFood ? 'Cập nhật món' : 'Thêm món bắp nước'}
-              </h3>
-              <button type="button" onClick={() => setFoodModal(false)} className="text-cinema-muted">
-                <X className="h-5 w-5" />
-              </button>
+      <AdminModal
+        isOpen={foodModal}
+        onClose={() => setFoodModal(false)}
+        title={editingFood ? 'Cập nhật món' : 'Thêm món bắp nước'}
+        maxWidthClass="max-w-md"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setFoodModal(false)}
+              className="rounded-btn border border-cinema-border px-4 py-2 text-xs font-bold text-cinema-muted hover:text-white"
+            >
+              Hủy
+            </button>
+            <button
+              type="button"
+              disabled={foodMutation.isPending}
+              onClick={() => foodMutation.mutate()}
+              className="rounded-btn bg-brand px-4 py-2 text-xs font-bold text-white hover:bg-brand/90 disabled:opacity-60"
+            >
+              Lưu
+            </button>
+          </>
+        }
+      >
+        {formError && (
+          <div className="flex items-center gap-2 rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-200">
+            <AlertCircle className="h-4 w-4 text-red-400 shrink-0" />
+            <span>{formError}</span>
+          </div>
+        )}
+        <div className="space-y-3 text-sm">
+          <div>
+            <label className="block text-xs text-cinema-muted mb-1">Tên món *</label>
+            <input
+              type="text"
+              value={foodName}
+              onChange={(e) => setFoodName(e.target.value)}
+              className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3.5 py-2 text-white"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs text-cinema-muted mb-1">Danh mục *</label>
+              <input
+                type="text"
+                value={foodCategory}
+                onChange={(e) => setFoodCategory(e.target.value)}
+                className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3.5 py-2 text-white"
+              />
             </div>
-            {formError && (
-              <div className="flex items-center gap-2 rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-200">
-                <AlertCircle className="h-4 w-4 text-red-400 shrink-0" />
-                <span>{formError}</span>
-              </div>
-            )}
-            <div className="space-y-3 text-sm">
-              <div>
-                <label className="block text-xs text-cinema-muted mb-1">Tên món *</label>
-                <input
-                  type="text"
-                  value={foodName}
-                  onChange={(e) => setFoodName(e.target.value)}
-                  className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3.5 py-2 text-white"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs text-cinema-muted mb-1">Danh mục *</label>
-                  <input
-                    type="text"
-                    value={foodCategory}
-                    onChange={(e) => setFoodCategory(e.target.value)}
-                    className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3.5 py-2 text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-cinema-muted mb-1">Trạng thái</label>
-                  <select
-                    value={foodStatus}
-                    onChange={(e) => setFoodStatus(e.target.value as 'active' | 'inactive')}
-                    className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3.5 py-2 text-white"
-                  >
-                    <option value="active">active</option>
-                    <option value="inactive">inactive</option>
-                  </select>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs text-cinema-muted mb-1">Giá bán (VNĐ)</label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={foodPrice}
-                    onChange={(e) => setFoodPrice(e.target.value)}
-                    className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3.5 py-2 text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-cinema-muted mb-1">Tồn kho</label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={foodStock}
-                    onChange={(e) => setFoodStock(e.target.value)}
-                    className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3.5 py-2 text-white"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs text-cinema-muted mb-1">Image URL</label>
-                <input
-                  type="url"
-                  value={foodImage}
-                  onChange={(e) => setFoodImage(e.target.value)}
-                  className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3.5 py-2 text-white"
-                />
-              </div>
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setFoodModal(false)}
-                className="rounded-btn border border-cinema-border px-4 py-2 text-xs font-bold text-cinema-muted"
+            <div>
+              <label className="block text-xs text-cinema-muted mb-1">Trạng thái</label>
+              <select
+                value={foodStatus}
+                onChange={(e) => setFoodStatus(e.target.value as 'active' | 'inactive')}
+                className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3.5 py-2 text-white"
               >
-                Hủy
-              </button>
-              <button
-                type="button"
-                disabled={foodMutation.isPending}
-                onClick={() => foodMutation.mutate()}
-                className="rounded-btn bg-brand px-4 py-2 text-xs font-bold text-white"
-              >
-                Lưu
-              </button>
+                <option value="active">active</option>
+                <option value="inactive">inactive</option>
+              </select>
             </div>
           </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs text-cinema-muted mb-1">Giá bán (VNĐ)</label>
+              <input
+                type="number"
+                min={0}
+                value={foodPrice}
+                onChange={(e) => setFoodPrice(e.target.value)}
+                className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3.5 py-2 text-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-cinema-muted mb-1">Tồn kho</label>
+              <input
+                type="number"
+                min={0}
+                value={foodStock}
+                onChange={(e) => setFoodStock(e.target.value)}
+                className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3.5 py-2 text-white"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs text-cinema-muted mb-1">Image URL</label>
+            <input
+              type="url"
+              value={foodImage}
+              onChange={(e) => setFoodImage(e.target.value)}
+              className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3.5 py-2 text-white"
+            />
+          </div>
         </div>
-      )}
+      </AdminModal>
 
       {/* Voucher Modal */}
-      {voucherModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md rounded-2xl border border-cinema-border bg-cinema-surface p-6 space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-cinema-border pb-3">
-              <h3 className="text-lg font-extrabold text-white">
-                {editingVoucher ? `Cập nhật ${editingVoucher.code}` : 'Tạo Voucher mới'}
-              </h3>
-              <button type="button" onClick={() => setVoucherModal(false)} className="text-cinema-muted">
-                <X className="h-5 w-5" />
-              </button>
+      <AdminModal
+        isOpen={voucherModal}
+        onClose={() => setVoucherModal(false)}
+        title={editingVoucher ? `Cập nhật ${editingVoucher.code}` : 'Tạo Voucher mới'}
+        maxWidthClass="max-w-md"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setVoucherModal(false)}
+              className="rounded-btn border border-cinema-border px-4 py-2 text-xs font-bold text-cinema-muted hover:text-white"
+            >
+              Hủy
+            </button>
+            <button
+              type="button"
+              disabled={voucherMutation.isPending}
+              onClick={() => voucherMutation.mutate()}
+              className="rounded-btn bg-brand px-4 py-2 text-xs font-bold text-white hover:bg-brand/90 disabled:opacity-60"
+            >
+              Lưu
+            </button>
+          </>
+        }
+      >
+        {formError && (
+          <div className="flex items-center gap-2 rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-200">
+            <AlertCircle className="h-4 w-4 text-red-400 shrink-0" />
+            <span>{formError}</span>
+          </div>
+        )}
+        <div className="space-y-3 text-sm">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs text-cinema-muted mb-1">Mã Code *</label>
+              <input
+                type="text"
+                disabled={Boolean(editingVoucher)}
+                value={vCode}
+                onChange={(e) => setVCode(e.target.value.toUpperCase())}
+                placeholder="CINEGO50K"
+                className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3.5 py-2 text-white font-mono disabled:opacity-50"
+              />
             </div>
-            {formError && (
-              <div className="flex items-center gap-2 rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-200">
-                <AlertCircle className="h-4 w-4 text-red-400 shrink-0" />
-                <span>{formError}</span>
-              </div>
-            )}
-            <div className="space-y-3 text-sm">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs text-cinema-muted mb-1">Mã Code *</label>
-                  <input
-                    type="text"
-                    disabled={Boolean(editingVoucher)}
-                    value={vCode}
-                    onChange={(e) => setVCode(e.target.value.toUpperCase())}
-                    placeholder="CINEGO50K"
-                    className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3.5 py-2 text-white font-mono disabled:opacity-50"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-cinema-muted mb-1">Loại giảm</label>
-                  <select
-                    disabled={Boolean(editingVoucher)}
-                    value={vType}
-                    onChange={(e) => setVType(e.target.value as 'fixed' | 'percent')}
-                    className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3.5 py-2 text-white disabled:opacity-50"
-                  >
-                    <option value="fixed">Số tiền cố định (VNĐ)</option>
-                    <option value="percent">Phần trăm (%)</option>
-                  </select>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs text-cinema-muted mb-1">Giá trị giảm *</label>
-                  <input
-                    type="number"
-                    min={1}
-                    value={vValue}
-                    onChange={(e) => setVValue(e.target.value)}
-                    className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3.5 py-2 text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-cinema-muted mb-1">Đơn tối thiểu (VNĐ)</label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={vMinOrder}
-                    onChange={(e) => setVMinOrder(e.target.value)}
-                    className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3.5 py-2 text-white"
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs text-cinema-muted mb-1">Giảm tối đa (VNĐ)</label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={vMaxDiscount}
-                    onChange={(e) => setVMaxDiscount(e.target.value)}
-                    className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3.5 py-2 text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-cinema-muted mb-1">Giới hạn lượt</label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={vUsageLimit}
-                    onChange={(e) => setVUsageLimit(e.target.value)}
-                    className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3.5 py-2 text-white"
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs text-cinema-muted mb-1">Hạn sử dụng</label>
-                  <input
-                    type="datetime-local"
-                    value={vEndsLocal}
-                    onChange={(e) => setVEndsLocal(e.target.value)}
-                    className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-2.5 py-2 text-xs text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs text-cinema-muted mb-1">Trạng thái</label>
-                  <select
-                    value={vStatus}
-                    onChange={(e) => setVStatus(e.target.value as 'active' | 'inactive')}
-                    className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3.5 py-2 text-white"
-                  >
-                    <option value="active">active</option>
-                    <option value="inactive">inactive</option>
-                  </select>
-                </div>
-              </div>
+            <div>
+              <label className="block text-xs text-cinema-muted mb-1">Loại giảm</label>
+              <select
+                disabled={Boolean(editingVoucher)}
+                value={vType}
+                onChange={(e) => setVType(e.target.value as 'fixed' | 'percent')}
+                className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3.5 py-2 text-white disabled:opacity-50"
+              >
+                <option value="fixed">Số tiền cố định (VNĐ)</option>
+                <option value="percent">Phần trăm (%)</option>
+              </select>
             </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setVoucherModal(false)}
-                className="rounded-btn border border-cinema-border px-4 py-2 text-xs font-bold text-cinema-muted"
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs text-cinema-muted mb-1">Giá trị giảm *</label>
+              <input
+                type="number"
+                min={1}
+                value={vValue}
+                onChange={(e) => setVValue(e.target.value)}
+                className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3.5 py-2 text-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-cinema-muted mb-1">Đơn tối thiểu (VNĐ)</label>
+              <input
+                type="number"
+                min={0}
+                value={vMinOrder}
+                onChange={(e) => setVMinOrder(e.target.value)}
+                className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3.5 py-2 text-white"
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs text-cinema-muted mb-1">Giảm tối đa (VNĐ)</label>
+              <input
+                type="number"
+                min={0}
+                value={vMaxDiscount}
+                onChange={(e) => setVMaxDiscount(e.target.value)}
+                className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3.5 py-2 text-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-cinema-muted mb-1">Giới hạn lượt</label>
+              <input
+                type="number"
+                min={0}
+                value={vUsageLimit}
+                onChange={(e) => setVUsageLimit(e.target.value)}
+                className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3.5 py-2 text-white"
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs text-cinema-muted mb-1">Hạn sử dụng</label>
+              <input
+                type="datetime-local"
+                value={vEndsLocal}
+                onChange={(e) => setVEndsLocal(e.target.value)}
+                className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-2.5 py-2 text-xs text-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-cinema-muted mb-1">Trạng thái</label>
+              <select
+                value={vStatus}
+                onChange={(e) => setVStatus(e.target.value as 'active' | 'inactive')}
+                className="w-full rounded-xl border border-cinema-border bg-cinema-dark px-3.5 py-2 text-white"
               >
-                Hủy
-              </button>
-              <button
-                type="button"
-                disabled={voucherMutation.isPending}
-                onClick={() => voucherMutation.mutate()}
-                className="rounded-btn bg-brand px-4 py-2 text-xs font-bold text-white"
-              >
-                Lưu
-              </button>
+                <option value="active">active</option>
+                <option value="inactive">inactive</option>
+              </select>
             </div>
           </div>
         </div>
-      )}
+      </AdminModal>
     </AdminLayout>
   );
 };

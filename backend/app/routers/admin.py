@@ -22,7 +22,7 @@ from app.models import (
     User,
     Voucher,
 )
-from app.routers.orders import _admin_order_response
+from app.routers.orders import _batch_admin_order_responses
 from app.routers.seats import seat_socket_manager
 from app.schemas import (
     AdminCinemaCreate,
@@ -472,7 +472,8 @@ def _build_admin_showtime_out(db: Session, showtime: Showtime) -> AdminShowtimeO
     sold = (
         db.scalar(
             select(func.count(func.distinct(Ticket.seat_id))).where(
-                Ticket.showtime_id == showtime.id, Ticket.status.in_(("issued", "checked_in"))
+                Ticket.showtime_id == showtime.id,
+                Ticket.status.in_(("issued", "checked_in", "expired")),
             )
         )
         or 0
@@ -516,7 +517,7 @@ def admin_list_showtimes(
             Ticket.showtime_id,
             func.count(func.distinct(Ticket.seat_id)).label("sold"),
         )
-        .where(Ticket.status.in_(("issued", "checked_in")))
+        .where(Ticket.status.in_(("issued", "checked_in", "expired")))
         .group_by(Ticket.showtime_id)
         .subquery()
     )
@@ -599,10 +600,19 @@ def update_showtime(
     if new_end <= new_start:
         raise HTTPException(status_code=422, detail="Showtime end must be after start")
 
-    if "movie_id" in updates:
-        mv = db.get(Movie, new_movie_id)
-        if mv is None or mv.status == "inactive":
-            raise HTTPException(status_code=404, detail="Active movie not found")
+    mv = db.get(Movie, new_movie_id)
+    if "movie_id" in updates and (mv is None or mv.status == "inactive"):
+        raise HTTPException(status_code=404, detail="Active movie not found")
+    if mv is not None and any(k in updates for k in ("movie_id", "start_at", "end_at")):
+        actual_minutes = (new_end - new_start).total_seconds() / 60
+        if actual_minutes < mv.duration_minutes:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"Showtime duration ({int(actual_minutes)} min) must be at least "
+                    f"the movie duration ({mv.duration_minutes} min)"
+                ),
+            )
     if "hall_id" in updates:
         hl = db.get(Hall, new_hall_id)
         if hl is None or hl.status != "active":
@@ -655,6 +665,15 @@ def create_showtime(
         raise HTTPException(status_code=404, detail="Active movie and hall are required")
     if payload.start_at <= datetime.now(timezone.utc):
         raise HTTPException(status_code=422, detail="Showtime must be scheduled in the future")
+    actual_minutes = (payload.end_at - payload.start_at).total_seconds() / 60
+    if actual_minutes < movie.duration_minutes:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"Showtime duration ({int(actual_minutes)} min) must be at least "
+                f"the movie duration ({movie.duration_minutes} min)"
+            ),
+        )
     if db.scalar(select(Seat.id).where(Seat.hall_id == hall.id).limit(1)) is None:
         raise HTTPException(status_code=409, detail="Create the hall seat layout before scheduling a showtime")
     overlap = db.scalar(
@@ -885,7 +904,7 @@ def list_all_orders(
     page_size: int = Query(default=50, ge=1, le=100),
 ) -> list[AdminOrderOut]:
     del user
-    query = select(Order).join(User, Order.user_id == User.id)
+    query = select(Order).outerjoin(User, Order.user_id == User.id)
     if q:
         pattern = f"%{q.strip()}%"
         query = query.where(
@@ -904,7 +923,7 @@ def list_all_orders(
         .offset((page - 1) * page_size)
         .limit(page_size)
     ).all()
-    return [_admin_order_response(db, order) for order in orders]
+    return _batch_admin_order_responses(db, list(orders))
 
 
 @router.patch("/orders/{order_id}/cancel", status_code=status.HTTP_204_NO_CONTENT)
@@ -990,7 +1009,7 @@ def dashboard(
         .join(Showtime, Ticket.showtime_id == Showtime.id)
         .join(filtered_showtimes, filtered_showtimes.c.id == Showtime.id)
         .where(
-            Ticket.status.in_(("issued", "checked_in")),
+            Ticket.status.in_(("issued", "checked_in", "expired")),
         )
     ) or 0
     seat_capacities = (
@@ -1028,7 +1047,7 @@ def dashboard(
             .join(filtered_showtimes, filtered_showtimes.c.id == Showtime.id)
             .where(
                 Showtime.movie_id.in_(top_movie_ids),
-                Ticket.status.in_(("issued", "checked_in")),
+                Ticket.status.in_(("issued", "checked_in", "expired")),
             )
             .group_by(Showtime.movie_id)
         ).all()
@@ -1046,7 +1065,7 @@ def dashboard(
 
     showtime_sold_sq = (
         select(Ticket.showtime_id, func.count(Ticket.id).label("sold"))
-        .where(Ticket.status.in_(("issued", "checked_in")))
+        .where(Ticket.status.in_(("issued", "checked_in", "expired")))
         .group_by(Ticket.showtime_id)
         .subquery()
     )
@@ -1066,8 +1085,8 @@ def dashboard(
         .outerjoin(showtime_sold_sq, showtime_sold_sq.c.showtime_id == Showtime.id)
         .outerjoin(seat_capacities, seat_capacities.c.hall_id == Hall.id)
         .where(*showtime_filters)
-        .order_by(Showtime.start_at.desc())
-        .limit(15)
+        .order_by(func.coalesce(showtime_sold_sq.c.sold, 0).desc(), Showtime.start_at.asc())
+        .limit(50)
     ).all()
     showtime_occupancy = [
         ShowtimeOccupancyPoint(

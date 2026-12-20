@@ -1,29 +1,41 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Search, ReceiptText, Eye, XCircle, Loader2, X, AlertCircle } from 'lucide-react';
+import { Search, ReceiptText, Eye, XCircle, Loader2, AlertCircle, RefreshCw, ChevronLeft, ChevronRight } from 'lucide-react';
 import AdminLayout from '../../components/admin/AdminLayout';
+import AdminModal from '../../components/admin/AdminModal';
 import { AdminOrderResponse, listAdminOrders, cancelAdminOrder } from '../../api/admin';
 import { formatCurrencyVND, formatVietnamDateTime } from '../../utils/formatters';
+
+const PAGE_SIZE = 20;
 
 export const AdminOrdersPage: React.FC = () => {
   const queryClient = useQueryClient();
   const [q, setQ] = useState('');
   const [orderStatus, setOrderStatus] = useState('');
   const [paymentStatus, setPaymentStatus] = useState('');
+  const [page, setPage] = useState(1);
   const [detailOrder, setDetailOrder] = useState<AdminOrderResponse | null>(null);
   const [confirmCancel, setConfirmCancel] = useState<AdminOrderResponse | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const { data: orders = [], isLoading } = useQuery<AdminOrderResponse[]>({
-    queryKey: ['admin-orders', q, orderStatus, paymentStatus],
+  const {
+    data: orders = [],
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = useQuery<AdminOrderResponse[]>({
+    queryKey: ['admin-orders', q, orderStatus, paymentStatus, page],
     queryFn: () =>
       listAdminOrders({
         q: q.trim() || undefined,
         order_status: orderStatus || undefined,
         payment_status: paymentStatus || undefined,
-        page: 1,
-        page_size: 100,
+        page,
+        page_size: PAGE_SIZE,
       }),
+    staleTime: 0,
+    refetchOnMount: 'always',
   });
 
   const cancelMutation = useMutation({
@@ -56,14 +68,20 @@ export const AdminOrdersPage: React.FC = () => {
           <input
             type="text"
             value={q}
-            onChange={(e) => setQ(e.target.value)}
+            onChange={(e) => {
+              setQ(e.target.value);
+              setPage(1);
+            }}
             placeholder="Tìm theo mã đơn hoặc email..."
             className="w-full rounded-xl border border-cinema-border bg-cinema-dark/80 pl-10 pr-4 py-2.5 text-sm text-white"
           />
         </div>
         <select
           value={orderStatus}
-          onChange={(e) => setOrderStatus(e.target.value)}
+          onChange={(e) => {
+            setOrderStatus(e.target.value);
+            setPage(1);
+          }}
           className="rounded-xl border border-cinema-border bg-cinema-dark/80 px-3.5 py-2.5 text-sm text-white"
         >
           <option value="">Tất cả trạng thái đơn</option>
@@ -74,7 +92,10 @@ export const AdminOrdersPage: React.FC = () => {
         </select>
         <select
           value={paymentStatus}
-          onChange={(e) => setPaymentStatus(e.target.value)}
+          onChange={(e) => {
+            setPaymentStatus(e.target.value);
+            setPage(1);
+          }}
           className="rounded-xl border border-cinema-border bg-cinema-dark/80 px-3.5 py-2.5 text-sm text-white"
         >
           <option value="">Tất cả thanh toán</option>
@@ -91,13 +112,32 @@ export const AdminOrdersPage: React.FC = () => {
             <Loader2 className="h-6 w-6 animate-spin text-brand mr-2.5" />
             <span className="text-sm text-cinema-muted">Đang tải danh sách đơn hàng...</span>
           </div>
+        ) : isError ? (
+          <div className="rounded-xl border border-red-500/40 bg-red-500/10 p-6 text-center space-y-3">
+            <AlertCircle className="mx-auto h-9 w-9 text-red-400" />
+            <p className="text-sm font-bold text-red-200">Không thể tải danh sách đơn hàng.</p>
+            <p className="text-xs text-red-300/90 max-w-lg mx-auto">
+              {(error as any)?.response?.data?.detail ||
+                (error as any)?.message ||
+                'Đã xảy ra lỗi khi kết nối máy chủ. Vui lòng thử lại.'}
+            </p>
+            <button
+              type="button"
+              onClick={() => refetch()}
+              className="inline-flex items-center gap-1.5 rounded-btn bg-brand px-4 py-2 text-xs font-bold text-white hover:bg-brand/90"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Thử lại
+            </button>
+          </div>
         ) : orders.length === 0 ? (
           <div className="py-12 text-center space-y-2">
             <ReceiptText className="mx-auto h-9 w-9 text-cinema-subtle" />
             <p className="text-sm text-cinema-muted">Không có đơn hàng nào khớp bộ lọc.</p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="space-y-4">
+            <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead className="border-b border-cinema-border text-xs uppercase text-cinema-subtle">
                 <tr>
@@ -156,22 +196,55 @@ export const AdminOrdersPage: React.FC = () => {
                 ))}
               </tbody>
             </table>
+            </div>
+            <div className="flex items-center justify-between border-t border-cinema-border pt-4 text-xs text-cinema-muted">
+              <span>
+                Trang <strong className="text-white">{page}</strong> · Hiển thị{' '}
+                <strong className="text-white">{orders.length}</strong> đơn hàng
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={page <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  className="inline-flex items-center gap-1 rounded-btn border border-cinema-border bg-cinema-dark px-3 py-1.5 font-semibold text-white hover:border-brand disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  Trước
+                </button>
+                <button
+                  type="button"
+                  disabled={orders.length < PAGE_SIZE}
+                  onClick={() => setPage((p) => p + 1)}
+                  className="inline-flex items-center gap-1 rounded-btn border border-cinema-border bg-cinema-dark px-3 py-1.5 font-semibold text-white hover:border-brand disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  Sau
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
           </div>
         )}
       </section>
 
       {/* Detail Modal */}
-      {detailOrder && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-          <div className="w-full max-w-lg rounded-2xl border border-cinema-border bg-cinema-surface p-6 space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-cinema-border pb-3">
-              <h3 className="text-lg font-extrabold text-white">
-                Chi tiết đơn #{detailOrder.order_code}
-              </h3>
-              <button type="button" onClick={() => setDetailOrder(null)} className="text-cinema-muted">
-                <X className="h-5 w-5" />
-              </button>
-            </div>
+      <AdminModal
+        isOpen={Boolean(detailOrder)}
+        onClose={() => setDetailOrder(null)}
+        title={detailOrder ? `Chi tiết đơn #${detailOrder.order_code}` : ''}
+        maxWidthClass="max-w-lg"
+        footer={
+          <button
+            type="button"
+            onClick={() => setDetailOrder(null)}
+            className="rounded-btn border border-cinema-border px-4 py-2 text-xs font-bold text-cinema-muted hover:text-white"
+          >
+            Đóng
+          </button>
+        }
+      >
+        {detailOrder && (
+          <>
             <div className="space-y-2 text-xs text-cinema-muted">
               <p>
                 Khách hàng: <strong className="text-white">{detailOrder.user_full_name}</strong> (
@@ -210,23 +283,23 @@ export const AdminOrdersPage: React.FC = () => {
                 <span className="text-accent-gold">{formatCurrencyVND(detailOrder.total)}</span>
               </div>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </AdminModal>
 
       {/* Cancel Confirm */}
-      {confirmCancel && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md rounded-2xl border border-cinema-border bg-cinema-surface p-6 space-y-4 shadow-2xl">
-            <h3 className="text-lg font-extrabold text-white">Xác nhận hủy đơn hàng</h3>
-            <p className="text-sm text-cinema-muted">
-              Hủy đơn <strong className="text-white">#{confirmCancel.order_code}</strong> và giải phóng toàn bộ ghế đang giữ?
-            </p>
-            <div className="flex justify-end gap-2">
+      <AdminModal
+        isOpen={Boolean(confirmCancel)}
+        onClose={() => setConfirmCancel(null)}
+        title="Xác nhận hủy đơn hàng"
+        maxWidthClass="max-w-md"
+        footer={
+          confirmCancel && (
+            <>
               <button
                 type="button"
                 onClick={() => setConfirmCancel(null)}
-                className="rounded-btn border border-cinema-border px-4 py-2 text-xs font-bold text-cinema-muted"
+                className="rounded-btn border border-cinema-border px-4 py-2 text-xs font-bold text-cinema-muted hover:text-white"
               >
                 Đóng
               </button>
@@ -234,14 +307,20 @@ export const AdminOrdersPage: React.FC = () => {
                 type="button"
                 disabled={cancelMutation.isPending}
                 onClick={() => cancelMutation.mutate(confirmCancel.id)}
-                className="rounded-btn bg-red-600 px-4 py-2 text-xs font-bold text-white"
+                className="rounded-btn bg-red-600 px-4 py-2 text-xs font-bold text-white hover:bg-red-500 disabled:opacity-60"
               >
                 Xác nhận hủy
               </button>
-            </div>
-          </div>
-        </div>
-      )}
+            </>
+          )
+        }
+      >
+        {confirmCancel && (
+          <p className="text-sm text-cinema-muted">
+            Hủy đơn <strong className="text-white">#{confirmCancel.order_code}</strong> và giải phóng toàn bộ ghế đang giữ?
+          </p>
+        )}
+      </AdminModal>
     </AdminLayout>
   );
 };

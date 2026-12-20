@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { ArrowUpDown, Globe, Loader2, X } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ArrowUpDown, ChevronLeft, ChevronRight, Globe, Loader2, X } from 'lucide-react';
 import { Movie, MovieStatus, formatGenre } from '../../types/movie';
 import Tabs, { TabItem } from '../ui/Tabs';
 import GenreChip from '../ui/GenreChip';
@@ -23,9 +23,44 @@ export const MovieDiscovery: React.FC = () => {
   const genres = useGenres();
   const languages = useLanguages();
   const [activeTrailerMovie, setActiveTrailerMovie] = useState<Movie | null>(null);
+  const genreScrollRef = useRef<HTMLDivElement>(null);
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
 
   const genreFilter = filters.genre !== 'All' ? filters.genre : undefined;
   const languageFilter = filters.language !== 'All' ? filters.language : undefined;
+
+  const updateGenreScrollState = useCallback(() => {
+    const el = genreScrollRef.current;
+    if (!el) return;
+    setCanScrollLeft(el.scrollLeft > 4);
+    setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+  }, []);
+
+  useEffect(() => {
+    updateGenreScrollState();
+    const el = genreScrollRef.current;
+    if (!el) return;
+    el.addEventListener('scroll', updateGenreScrollState, { passive: true });
+    window.addEventListener('resize', updateGenreScrollState);
+    return () => {
+      el.removeEventListener('scroll', updateGenreScrollState);
+      window.removeEventListener('resize', updateGenreScrollState);
+    };
+  }, [genres, filters.q, languageFilter, updateGenreScrollState]);
+
+  const scrollGenres = (delta: number) => {
+    genreScrollRef.current?.scrollBy({ left: delta, behavior: 'smooth' });
+  };
+
+  const genreMaskClass =
+    canScrollLeft && canScrollRight
+      ? '[mask-image:linear-gradient(to_right,transparent,#000_28px,#000_calc(100%-28px),transparent)]'
+      : canScrollRight
+      ? '[mask-image:linear-gradient(to_right,#000_calc(100%-28px),transparent)]'
+      : canScrollLeft
+      ? '[mask-image:linear-gradient(to_right,transparent,#000_28px,#000)]'
+      : '';
 
   const { data, isLoading, isError, refetch, fetchNextPage, hasNextPage, isFetchingNextPage } =
     useInfiniteMovies({
@@ -72,12 +107,24 @@ export const MovieDiscovery: React.FC = () => {
       </ScrollReveal>
 
       {/* Row 2: scrollable genre chips + sort */}
-      <div className="mt-4 flex items-center gap-3">
-        <div
-          className="flex-1 min-w-0 flex items-center gap-2 overflow-x-auto no-scrollbar py-1 [mask-image:linear-gradient(to_right,#000_92%,transparent)]"
-          role="group"
-          aria-label="Lọc theo thể loại"
-        >
+      <div className="mt-4 flex items-center gap-2 sm:gap-3">
+        <div className="relative flex-1 min-w-0 flex items-center gap-1.5">
+          {canScrollLeft && (
+            <button
+              type="button"
+              onClick={() => scrollGenres(-260)}
+              aria-label="Cuộn thể loại sang trái"
+              className="shrink-0 flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-cinema-surface/90 text-white hover:border-brand hover:bg-white/10 transition cursor-pointer"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+          )}
+          <div
+            ref={genreScrollRef}
+            className={`flex-1 min-w-0 flex items-center gap-2 overflow-x-auto no-scrollbar py-1 pr-2 ${genreMaskClass}`}
+            role="group"
+            aria-label="Lọc theo thể loại"
+          >
           {filters.q && (
             <span className="shrink-0 inline-flex items-center gap-1.5 pl-3 pr-1.5 min-h-[36px] rounded-full bg-white/10 border border-white/20 text-white text-sm font-medium">
               <span className="max-w-[160px] truncate">“{filters.q}”</span>
@@ -117,6 +164,17 @@ export const MovieDiscovery: React.FC = () => {
               />
             );
           })}
+          </div>
+          {canScrollRight && (
+            <button
+              type="button"
+              onClick={() => scrollGenres(260)}
+              aria-label="Cuộn thể loại sang phải"
+              className="shrink-0 flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-cinema-surface/90 text-white hover:border-brand hover:bg-white/10 transition cursor-pointer"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          )}
         </div>
 
         {languages.length > 1 && (

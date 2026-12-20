@@ -897,3 +897,163 @@ def test_voucher_preview_returns_discount_or_422() -> None:
 
         unknown = client.post("/api/v1/vouchers/preview", json={"code": "NOPE", "subtotal": "200000"}, headers=headers)
         assert unknown.status_code == 422
+
+
+def test_admin_dashboard_showtime_duration_and_batched_orders() -> None:
+    tag = uuid.uuid4().hex[:8]
+    admin_email = f"dash-admin-{tag}@example.com"
+    cust_email = f"dash-cust-{tag}@example.com"
+    password = "StrongPassword123"
+    now = datetime.now(timezone.utc)
+
+    with SessionLocal() as db:
+        admin = User(
+            full_name="Dash Admin",
+            email=admin_email,
+            phone="+84900001111",
+            password_hash=hash_password(password),
+            role="admin",
+            status="active",
+        )
+        cust = User(
+            full_name="Dash Customer",
+            email=cust_email,
+            phone="+84900002222",
+            password_hash=hash_password(password),
+            role="customer",
+            status="active",
+        )
+        cinema = Cinema(name=f"Dash Cinema {tag}", address="123 Test St", status="active")
+        movie = Movie(title=f"Dash Movie {tag}", duration_minutes=145, status="now_showing")
+        food = FoodItem(name=f"Popcorn {tag}", category="snack", price=Decimal("55000"), stock=10, status="active")
+        db.add_all([admin, cust, cinema, movie, food])
+        db.flush()
+
+        hall = Hall(cinema_id=cinema.id, name="Hall D1", hall_type="2D", rows_count=1, columns_count=4, status="active")
+        db.add(hall)
+        db.flush()
+
+        seats = [
+            Seat(hall_id=hall.id, row_label="A", seat_number=i, seat_type="standard", price_modifier=Decimal("0"), status="active")
+            for i in range(1, 5)
+        ]
+        db.add_all(seats)
+        db.flush()
+
+        booked_start = now + timedelta(hours=3)
+        booked_st = Showtime(
+            movie_id=movie.id,
+            hall_id=hall.id,
+            start_at=booked_start,
+            end_at=booked_start + timedelta(minutes=160),
+            base_price=Decimal("100000"),
+            status="scheduled",
+        )
+        db.add(booked_st)
+        db.flush()
+
+        # Add 18 later empty showtimes to verify booked showtime is prioritized in dashboard occupancy
+        empty_st_id = ""
+        empty_start = now + timedelta(days=2)
+        for idx in range(18):
+            st_start = now + timedelta(days=2 + idx)
+            empty_st = Showtime(
+                movie_id=movie.id,
+                hall_id=hall.id,
+                start_at=st_start,
+                end_at=st_start + timedelta(minutes=160),
+                base_price=Decimal("100000"),
+                status="scheduled",
+            )
+            db.add(empty_st)
+            if idx == 0:
+                db.flush()
+                empty_st_id = str(empty_st.id)
+                empty_start = st_start
+
+        order = Order(
+            order_code=f"DSH{tag[:5].upper()}",
+            user_id=cust.id,
+            showtime_id=booked_st.id,
+            subtotal=Decimal("200000"),
+            discount=Decimal("0"),
+            total=Decimal("200000"),
+            payment_status="paid",
+            order_status="confirmed",
+        )
+        db.add(order)
+        db.flush()
+
+        db.add_all(
+            [
+                OrderItem(order_id=order.id, item_type="food", ref_id=food.id, quantity=1, unit_price=Decimal("55000"), amount=Decimal("55000")),
+                Ticket(order_id=order.id, showtime_id=booked_st.id, seat_id=seats[0].id, ticket_code=f"TD1{tag[:5].upper()}", status="issued"),
+                Ticket(order_id=order.id, showtime_id=booked_st.id, seat_id=seats[1].id, ticket_code=f"TD2{tag[:5].upper()}", status="expired"),
+            ]
+        )
+        db.commit()
+
+        booked_st_id = str(booked_st.id)
+        movie_id = str(movie.id)
+        hall_id = str(hall.id)
+        cinema_id = str(cinema.id)
+        order_code = order.order_code
+
+    with TestClient(app) as client:
+        token = client.post("/api/v1/auth/login", json={"email": admin_email, "password": password}).json()["access_token"]
+        headers = {"Authorization": f"Bearer {token}"}
+
+        # Task 1: YYYY-MM-DD date filters accepted, expired ticket counted, booked showtime first
+        today_str = now.date().isoformat()
+        dash_res = client.get(
+            "/api/v1/admin/dashboard",
+            params={"date_from": today_str, "date_to": today_str, "movie_id": movie_id, "cinema_id": cinema_id},
+            headers=headers,
+        )
+        assert dash_res.status_code == 200
+        dash = dash_res.json()
+        assert dash["tickets_sold"] == 2
+        assert dash["showtime_occupancy"][0]["showtime_id"] == booked_st_id
+        assert dash["showtime_occupancy"][0]["tickets_sold"] == 2
+        assert Decimal(str(dash["showtime_occupancy"][0]["occupancy_rate"])) == Decimal("50")
+
+        # Task 3: Create and update showtime reject duration shorter than movie duration (145m)
+        bad_start = now + timedelta(days=30)
+        create_short = client.post(
+            "/api/v1/admin/showtimes",
+            headers=headers,
+            json={
+                "movie_id": movie_id,
+                "hall_id": hall_id,
+                "start_at": bad_start.isoformat(),
+                "end_at": (bad_start + timedelta(minutes=120)).isoformat(),
+                "base_price": 100000,
+            },
+        )
+        assert create_short.status_code == 422
+
+        patch_booked = client.patch(
+            f"/api/v1/admin/showtimes/{booked_st_id}",
+            headers=headers,
+            json={"end_at": (booked_start + timedelta(minutes=100)).isoformat()},
+        )
+        assert patch_booked.status_code == 409
+
+        patch_short = client.patch(
+            f"/api/v1/admin/showtimes/{empty_st_id}",
+            headers=headers,
+            json={"end_at": (empty_start + timedelta(minutes=100)).isoformat()},
+        )
+        assert patch_short.status_code == 422
+
+        # Task 5: Batched GET /admin/orders returns full enriched details
+        orders_res = client.get("/api/v1/admin/orders", params={"q": order_code}, headers=headers)
+        assert orders_res.status_code == 200
+        rows = orders_res.json()
+        assert len(rows) == 1
+        assert rows[0]["movie_title"] == f"Dash Movie {tag}"
+        assert rows[0]["cinema_name"] == f"Dash Cinema {tag}"
+        assert rows[0]["hall_name"] == "Hall D1"
+        assert rows[0]["user_email"] == cust_email
+        assert rows[0]["seat_labels"] == ["A1", "A2"]
+        assert rows[0]["items"][0]["item_name"] == f"Popcorn {tag}"

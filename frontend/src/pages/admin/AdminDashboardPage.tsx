@@ -61,12 +61,14 @@ export const AdminDashboardPage: React.FC = () => {
     queryKey: ['admin-dashboard', dateFrom, dateTo, movieId, cinemaId],
     queryFn: () =>
       getAdminDashboard({
-        date_from: dateFrom ? new Date(`${dateFrom}T00:00:00+07:00`).toISOString() : undefined,
-        date_to: dateTo ? new Date(`${dateTo}T23:59:59+07:00`).toISOString() : undefined,
+        date_from: dateFrom || undefined,
+        date_to: dateTo || undefined,
         movie_id: movieId || undefined,
         cinema_id: cinemaId || undefined,
       }),
     enabled: !dateRangeError,
+    staleTime: 0,
+    refetchOnMount: 'always',
   });
 
   const resetFilters = () => {
