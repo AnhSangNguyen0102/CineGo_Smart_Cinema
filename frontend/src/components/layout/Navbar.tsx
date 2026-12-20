@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useLocation, Link, useNavigate } from 'react-router-dom';
-import { User, Menu, X, Sparkles, Search, ChevronDown, Ticket, LogOut } from 'lucide-react';
+import { User, Menu, X, Search, ChevronDown, Ticket, LogOut, LayoutDashboard, QrCode, UserCircle } from 'lucide-react';
 import CineGoLogo from '../CineGoLogo';
 import NavbarSearch from './NavbarSearch';
 import NavbarGenreDropdown from './NavbarGenreDropdown';
@@ -103,18 +103,18 @@ export const Navbar: React.FC<NavbarProps> = () => {
               >
                 Movies
               </a>
-              <a
-                href={discoverHref}
+              <Link
+                to="/cinemas"
                 className="text-sm font-medium text-cinema-muted hover:text-white transition-colors"
               >
                 Cinemas
-              </a>
-              <a
-                href={discoverHref}
+              </Link>
+              <Link
+                to="/offers"
                 className="text-sm font-medium text-cinema-muted hover:text-white transition-colors"
               >
                 Offers
-              </a>
+              </Link>
             </nav>
           </div>
 
@@ -150,20 +150,55 @@ export const Navbar: React.FC<NavbarProps> = () => {
                   </button>
 
                   {userMenuOpen && (
-                    <div className="absolute right-0 mt-2 w-52 rounded-card bg-[#070a1f]/95 border border-white/15 backdrop-blur-2xl shadow-2xl py-1.5 z-50 animate-fade-in">
+                    <div className="absolute right-0 mt-2 w-56 rounded-card bg-[#070a1f]/95 border border-white/15 backdrop-blur-2xl shadow-2xl py-1.5 z-50 animate-fade-in">
                       <div className="px-3.5 py-2 border-b border-white/10">
-                        <p className="text-xs font-bold text-white truncate">{user.full_name}</p>
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-xs font-bold text-white truncate">{user.full_name}</p>
+                          <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-brand/20 text-brand border border-brand/30 shrink-0">
+                            {user.role}
+                          </span>
+                        </div>
                         <p className="text-[11px] text-cinema-muted truncate">{user.email}</p>
                       </div>
 
                       <div className="py-1">
+                        {user.role === 'admin' && (
+                          <Link
+                            to="/admin"
+                            onClick={() => setUserMenuOpen(false)}
+                            className="flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-amber-300 hover:text-amber-200 hover:bg-white/10 transition-colors"
+                          >
+                            <LayoutDashboard className="w-3.5 h-3.5" />
+                            <span>Admin Dashboard</span>
+                          </Link>
+                        )}
+                        {(user.role === 'staff' || user.role === 'admin') && (
+                          <Link
+                            to="/staff/check-in"
+                            onClick={() => setUserMenuOpen(false)}
+                            className="flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-cyan-300 hover:text-cyan-200 hover:bg-white/10 transition-colors"
+                          >
+                            <QrCode className="w-3.5 h-3.5" />
+                            <span>Soát vé QR (Check-in)</span>
+                          </Link>
+                        )}
+                        {user.role === 'customer' && (
+                          <Link
+                            to="/tickets"
+                            onClick={() => setUserMenuOpen(false)}
+                            className="flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-slate-200 hover:text-white hover:bg-white/10 transition-colors"
+                          >
+                            <Ticket className="w-3.5 h-3.5 text-brand" />
+                            <span>Vé của tôi</span>
+                          </Link>
+                        )}
                         <Link
-                          to="/tickets"
+                          to="/profile"
                           onClick={() => setUserMenuOpen(false)}
                           className="flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-slate-200 hover:text-white hover:bg-white/10 transition-colors"
                         >
-                          <Ticket className="w-3.5 h-3.5 text-brand" />
-                          <span>Vé của tôi</span>
+                          <UserCircle className="w-3.5 h-3.5 text-cinema-muted" />
+                          <span>Hồ sơ & Lịch sử đơn</span>
                         </Link>
                       </div>
 
@@ -256,34 +291,69 @@ export const Navbar: React.FC<NavbarProps> = () => {
           >
             Movies
           </a>
-          <a
-            href={discoverHref}
+          <Link
+            to="/cinemas"
             onClick={() => setMobileMenuOpen(false)}
             className="block px-3 py-2.5 rounded-btn text-base font-medium text-cinema-muted hover:text-white hover:bg-cinema-surface"
           >
             Cinemas
-          </a>
-          <a
-            href={discoverHref}
+          </Link>
+          <Link
+            to="/offers"
             onClick={() => setMobileMenuOpen(false)}
             className="block px-3 py-2.5 rounded-btn text-base font-medium text-cinema-muted hover:text-white hover:bg-cinema-surface"
           >
             Offers & Deals
-          </a>
+          </Link>
           <div className="pt-2 border-t border-cinema-border/60 flex flex-col gap-2">
             {isAuthenticated && user ? (
               <>
-                <div className="px-3 py-2 rounded-btn bg-white/5 border border-white/10">
-                  <p className="text-sm font-bold text-white truncate">{user.full_name}</p>
-                  <p className="text-xs text-cinema-muted truncate">{user.email}</p>
+                <div className="px-3 py-2 rounded-btn bg-white/5 border border-white/10 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-white truncate">{user.full_name}</p>
+                    <p className="text-xs text-cinema-muted truncate">{user.email}</p>
+                  </div>
+                  <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-brand/20 text-brand border border-brand/30 shrink-0">
+                    {user.role}
+                  </span>
                 </div>
+                {user.role === 'admin' && (
+                  <Link
+                    to="/admin"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex items-center gap-2 px-3 py-2.5 text-sm font-semibold rounded-btn bg-cinema-surface text-amber-300 border border-cinema-border hover:bg-cinema-hover"
+                  >
+                    <LayoutDashboard className="w-4 h-4" />
+                    <span>Admin Dashboard</span>
+                  </Link>
+                )}
+                {(user.role === 'staff' || user.role === 'admin') && (
+                  <Link
+                    to="/staff/check-in"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex items-center gap-2 px-3 py-2.5 text-sm font-semibold rounded-btn bg-cinema-surface text-cyan-300 border border-cinema-border hover:bg-cinema-hover"
+                  >
+                    <QrCode className="w-4 h-4" />
+                    <span>Soát vé QR (Check-in)</span>
+                  </Link>
+                )}
+                {user.role === 'customer' && (
+                  <Link
+                    to="/tickets"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex items-center gap-2 px-3 py-2.5 text-sm font-semibold rounded-btn bg-cinema-surface text-cinema-text border border-cinema-border hover:bg-cinema-hover"
+                  >
+                    <Ticket className="w-4 h-4 text-brand" />
+                    <span>Vé của tôi</span>
+                  </Link>
+                )}
                 <Link
-                  to="/tickets"
+                  to="/profile"
                   onClick={() => setMobileMenuOpen(false)}
                   className="flex items-center gap-2 px-3 py-2.5 text-sm font-semibold rounded-btn bg-cinema-surface text-cinema-text border border-cinema-border hover:bg-cinema-hover"
                 >
-                  <Ticket className="w-4 h-4 text-brand" />
-                  <span>Vé của tôi</span>
+                  <UserCircle className="w-4 h-4 text-cinema-muted" />
+                  <span>Hồ sơ & Lịch sử đơn</span>
                 </Link>
                 <button
                   type="button"

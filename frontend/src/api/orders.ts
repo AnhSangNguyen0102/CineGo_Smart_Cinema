@@ -24,6 +24,7 @@ export interface OrderItemResponse {
   id: string;
   item_type: string;
   ref_id: string;
+  item_name?: string | null;
   quantity: number;
   unit_price: number;
   amount: number;
@@ -33,6 +34,10 @@ export interface OrderResponse {
   id: string;
   order_code: string;
   showtime_id: string;
+  movie_title?: string | null;
+  cinema_name?: string | null;
+  hall_name?: string | null;
+  showtime_start_at?: string | null;
   subtotal: number;
   discount: number;
   total: number;
@@ -41,6 +46,9 @@ export interface OrderResponse {
   created_at: string;
   items: OrderItemResponse[];
   seat_ids: string[];
+  seat_labels?: string[];
+  user_email?: string | null;
+  user_full_name?: string | null;
 }
 
 export interface PaymentPayload {
@@ -115,6 +123,27 @@ export async function getOrder(orderId: string): Promise<OrderResponse> {
       amount: Number(item.amount),
     })),
   };
+}
+
+/**
+ * List current customer's booking orders.
+ * Endpoint: GET /api/v1/orders
+ */
+export async function listMyOrders(page = 1, pageSize = 50): Promise<OrderResponse[]> {
+  const { data } = await apiClient.get<OrderResponse[]>('/orders', {
+    params: { page, page_size: pageSize },
+  });
+  return (data || []).map((order) => ({
+    ...order,
+    subtotal: Number(order.subtotal),
+    discount: Number(order.discount),
+    total: Number(order.total),
+    items: (order.items || []).map((item) => ({
+      ...item,
+      unit_price: Number(item.unit_price),
+      amount: Number(item.amount),
+    })),
+  }));
 }
 
 /**

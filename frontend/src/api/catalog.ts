@@ -13,9 +13,24 @@ import { MOCK_MOVIES } from '../data/mockMovies';
 export interface FetchMoviesParams {
   q?: string;
   genre?: string;
+  language?: string;
   status?: MovieStatus;
   page?: number;
   pageSize?: number;
+}
+
+export interface PublicVoucher {
+  id: string;
+  code: string;
+  voucher_type: 'fixed' | 'percent' | string;
+  value: number;
+  min_order: number;
+  max_discount: number;
+  starts_at: string | null;
+  ends_at: string | null;
+  usage_limit: number | null;
+  usage_count: number;
+  status: string;
 }
 
 export interface FetchMoviesResult {
@@ -45,6 +60,11 @@ function filterMockMovies(params: FetchMoviesParams): FetchMoviesResult {
   if (params.genre && params.genre.trim() && params.genre !== 'All') {
     const g = params.genre.trim().toLowerCase();
     list = list.filter((m) => m.genre?.toLowerCase() === g);
+  }
+
+  if (params.language && params.language.trim() && params.language !== 'All') {
+    const lang = params.language.trim().toLowerCase();
+    list = list.filter((m) => m.language?.toLowerCase() === lang);
   }
 
   const page = params.page || 1;
@@ -84,6 +104,9 @@ export async function getMovies(params: FetchMoviesParams = {}): Promise<FetchMo
     }
     if (params.genre?.trim() && params.genre !== 'All') {
       queryParams.genre = params.genre.trim();
+    }
+    if (params.language?.trim() && params.language !== 'All') {
+      queryParams.language = params.language.trim();
     }
     if (params.status) {
       queryParams.status = params.status;
@@ -168,4 +191,19 @@ export async function getCinemas(): Promise<CinemaOut[]> {
 
   const { data } = await apiClient.get<CinemaOut[]>('/cinemas');
   return data || [];
+}
+
+/**
+ * Fetch active public promotional vouchers.
+ */
+export async function getPublicVouchers(): Promise<PublicVoucher[]> {
+  if (import.meta.env.VITE_USE_MOCK === 'true') return [];
+
+  const { data } = await apiClient.get<PublicVoucher[]>('/vouchers');
+  return (data || []).map((v) => ({
+    ...v,
+    value: Number(v.value),
+    min_order: Number(v.min_order),
+    max_discount: Number(v.max_discount),
+  }));
 }

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowUpDown, RotateCcw, X } from 'lucide-react';
+import { ArrowUpDown, Globe, RotateCcw, X } from 'lucide-react';
 import { Movie } from '../../types/movie';
 import Tabs, { TabItem } from '../ui/Tabs';
 import MovieCard from './MovieCard';
@@ -10,7 +10,7 @@ import ErrorState from '../ui/ErrorState';
 import { MovieCardSkeleton } from '../ui/Skeletons';
 import TrailerModal from '../ui/TrailerModal';
 import ScrollReveal from '../effects/ScrollReveal';
-import { useMovies } from '../../hooks/useMovies';
+import { useLanguages, useMovies } from '../../hooks/useMovies';
 import { useMoviePreview } from '../../hooks/useMoviePreview';
 import { useCatalogFilters, SortOption } from '../../hooks/useCatalogFilters';
 import { cn } from '../../utils/cn';
@@ -19,14 +19,17 @@ export const MovieDiscovery: React.FC = () => {
   const {
     filters,
     setGenre,
+    setLanguage,
     setTab,
     setSort,
     setPage,
     clearSearch,
     clearGenre,
+    clearLanguage,
     clearAll,
   } = useCatalogFilters();
 
+  const availableLanguages = useLanguages();
   const [activeTrailerMovie, setActiveTrailerMovie] = useState<Movie | null>(null);
   const { preview, open, close, keepOpen, dismiss } = useMoviePreview();
 
@@ -35,6 +38,7 @@ export const MovieDiscovery: React.FC = () => {
     status: filters.tab,
     q: filters.q,
     genre: filters.genre !== 'All' ? filters.genre : undefined,
+    language: filters.language !== 'All' ? filters.language : undefined,
     page: filters.page,
     pageSize: 18,
   });
@@ -64,7 +68,10 @@ export const MovieDiscovery: React.FC = () => {
   }, [sortedMovies, dismiss]);
 
   const hasActiveFilters = Boolean(
-    filters.q || (filters.genre && filters.genre !== 'All') || filters.sort !== 'title-asc'
+    filters.q ||
+      (filters.genre && filters.genre !== 'All') ||
+      (filters.language && filters.language !== 'All') ||
+      filters.sort !== 'title-asc'
   );
 
   const tabs: TabItem[] = [
@@ -103,24 +110,52 @@ export const MovieDiscovery: React.FC = () => {
           {filters.tab === 'now_showing' ? 'Currently playing in theatres' : 'Upcoming blockbuster premieres'}
         </div>
 
-        {/* Sort Select */}
-        <div className="relative flex items-center">
-          <label htmlFor="movie-sort" className="sr-only">
-            Sort movies
-          </label>
-          <div className="relative">
-            <select
-              id="movie-sort"
-              value={filters.sort}
-              onChange={(e) => setSort(e.target.value as SortOption)}
-              className="appearance-none pl-9 pr-8 py-1.5 min-h-[38px] bg-white/5 border border-white/10 backdrop-blur-sm hover:bg-white/10 rounded-btn text-xs sm:text-sm text-white font-medium [text-shadow:_0_1px_2px_rgba(0,0,0,0.7)] transition-all duration-200 cursor-pointer focus:outline-none focus:ring-2 focus:ring-brand focus:border-white/20"
-            >
-              <option className="bg-[#0b0e1a] text-white" value="title-asc">Title (A – Z)</option>
-              <option className="bg-[#0b0e1a] text-white" value="title-desc">Title (Z – A)</option>
-              <option className="bg-[#0b0e1a] text-white" value="duration-asc">Duration (Shortest)</option>
-              <option className="bg-[#0b0e1a] text-white" value="duration-desc">Duration (Longest)</option>
-            </select>
-            <ArrowUpDown className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+        {/* Sort & Language Controls */}
+        <div className="flex flex-wrap items-center gap-2.5">
+          {/* Language Filter */}
+          <div className="relative flex items-center">
+            <label htmlFor="movie-language" className="sr-only">
+              Filter by language
+            </label>
+            <div className="relative">
+              <select
+                id="movie-language"
+                value={filters.language}
+                onChange={(e) => setLanguage(e.target.value)}
+                className="appearance-none pl-9 pr-8 py-1.5 min-h-[38px] bg-white/5 border border-white/10 backdrop-blur-sm hover:bg-white/10 rounded-btn text-xs sm:text-sm text-white font-medium [text-shadow:_0_1px_2px_rgba(0,0,0,0.7)] transition-all duration-200 cursor-pointer focus:outline-none focus:ring-2 focus:ring-brand focus:border-white/20"
+              >
+                <option className="bg-[#0b0e1a] text-white" value="All">
+                  All Languages
+                </option>
+                {availableLanguages.map((lang) => (
+                  <option key={lang.code} className="bg-[#0b0e1a] text-white" value={lang.code}>
+                    {lang.label}
+                  </option>
+                ))}
+              </select>
+              <Globe className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+            </div>
+          </div>
+
+          {/* Sort Select */}
+          <div className="relative flex items-center">
+            <label htmlFor="movie-sort" className="sr-only">
+              Sort movies
+            </label>
+            <div className="relative">
+              <select
+                id="movie-sort"
+                value={filters.sort}
+                onChange={(e) => setSort(e.target.value as SortOption)}
+                className="appearance-none pl-9 pr-8 py-1.5 min-h-[38px] bg-white/5 border border-white/10 backdrop-blur-sm hover:bg-white/10 rounded-btn text-xs sm:text-sm text-white font-medium [text-shadow:_0_1px_2px_rgba(0,0,0,0.7)] transition-all duration-200 cursor-pointer focus:outline-none focus:ring-2 focus:ring-brand focus:border-white/20"
+              >
+                <option className="bg-[#0b0e1a] text-white" value="title-asc">Title (A – Z)</option>
+                <option className="bg-[#0b0e1a] text-white" value="title-desc">Title (Z – A)</option>
+                <option className="bg-[#0b0e1a] text-white" value="duration-asc">Duration (Shortest)</option>
+                <option className="bg-[#0b0e1a] text-white" value="duration-desc">Duration (Longest)</option>
+              </select>
+              <ArrowUpDown className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+            </div>
           </div>
         </div>
       </div>
@@ -138,6 +173,22 @@ export const MovieDiscovery: React.FC = () => {
                 className="p-0.5 hover:bg-white/20 rounded-full transition-colors cursor-pointer text-slate-300 hover:text-white"
                 aria-label={`Remove genre filter ${filters.genre}`}
                 title="Remove genre filter"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </span>
+          )}
+
+          {/* Removable Chip for Active Language Filter */}
+          {filters.language && filters.language !== 'All' && (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 border border-white/15 text-white text-xs font-semibold backdrop-blur-md animate-fade-in shadow-sm">
+              <span>Language: <strong className="text-cyan-300">{filters.language.toUpperCase()}</strong></span>
+              <button
+                type="button"
+                onClick={clearLanguage}
+                className="p-0.5 hover:bg-white/20 rounded-full transition-colors cursor-pointer text-slate-300 hover:text-white"
+                aria-label={`Remove language filter ${filters.language}`}
+                title="Remove language filter"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -194,7 +245,7 @@ export const MovieDiscovery: React.FC = () => {
           message="Failed to load movie catalog from the backend. Click Retry to reload."
         />
       ) : sortedMovies.length === 0 ? (
-        filters.q || filters.genre !== 'All' ? (
+        filters.q || filters.genre !== 'All' || filters.language !== 'All' ? (
           <EmptyState
             type="search"
             title="No matching movies found"

@@ -1,15 +1,19 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, HTTPException, Query
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.dependencies import CustomerUser, DbSession, StaffUser
-from app.models import Cinema, Hall, Movie, Order, Seat, Showtime, Ticket
-from app.schemas import CheckInOut, CheckInRequest, TicketOut
+from app.models import Cinema, Hall, Movie, Order, Seat, SeatHold, Showtime, Ticket
+from app.schemas import CheckInOut, CheckInRequest, ShowtimeOut, TicketOut
 from app.security import sign_ticket, verify_ticket_token
 
 router = APIRouter(tags=["Tickets & Check-in"])
+
+
+def _as_utc(dt: datetime) -> datetime:
+    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
 
 
 def _ticket_response(db: Session, ticket: Ticket) -> TicketOut:
@@ -21,6 +25,9 @@ def _ticket_response(db: Session, ticket: Ticket) -> TicketOut:
     cinema = db.get(Cinema, hall.cinema_id) if hall else None
     if any(item is None for item in (showtime, order, seat, hall, movie, cinema)):
         raise HTTPException(status_code=500, detail="Ticket data is incomplete")
+    if ticket.status == "issued" and _as_utc(showtime.end_at) <= datetime.now(timezone.utc):
+        ticket.status = "expired"
+        db.commit()
     return TicketOut(
         ticket_code=ticket.ticket_code,
         status=ticket.status,
@@ -86,7 +93,7 @@ def check_in(payload: CheckInRequest, user: StaffUser, db: DbSession) -> CheckIn
     if order.payment_status != "paid" or ticket.status in ("cancelled", "expired"):
         raise HTTPException(status_code=409, detail="Ticket is not valid")
     now = datetime.now(timezone.utc)
-    if showtime.end_at <= now:
+    if _as_utc(showtime.end_at) <= now:
         ticket.status = "expired"
         db.commit()
         raise HTTPException(status_code=410, detail="Ticket has expired")
@@ -110,3 +117,71 @@ def check_in(payload: CheckInRequest, user: StaffUser, db: DbSession) -> CheckIn
         seat_label=f"{seat.row_label}{seat.seat_number}",
         checked_in_at=now,
     )
+
+
+@router.get("/staff/showtimes", response_model=list[ShowtimeOut])
+def list_staff_showtimes(user: StaffUser, db: DbSession) -> list[ShowtimeOut]:
+    del user
+    now = datetime.now(timezone.utc)
+    window_start = now - timedelta(hours=4)
+    window_end = now + timedelta(days=7)
+    seat_counts = (
+        select(Seat.hall_id, func.count(Seat.id).label("capacity"))
+        .where(Seat.status == "active")
+        .group_by(Seat.hall_id)
+        .subquery()
+    )
+    sold_counts = (
+        select(Ticket.showtime_id, func.count(func.distinct(Ticket.seat_id)).label("sold"))
+        .where(Ticket.status.in_(("issued", "checked_in")))
+        .group_by(Ticket.showtime_id)
+        .subquery()
+    )
+    held_counts = (
+        select(SeatHold.showtime_id, func.count(func.distinct(SeatHold.seat_id)).label("held"))
+        .where(SeatHold.released_at.is_(None), SeatHold.expires_at > now)
+        .group_by(SeatHold.showtime_id)
+        .subquery()
+    )
+    rows = db.execute(
+        select(
+            Showtime,
+            Movie,
+            Hall,
+            Cinema,
+            func.coalesce(seat_counts.c.capacity, 0),
+            func.coalesce(sold_counts.c.sold, 0),
+            func.coalesce(held_counts.c.held, 0),
+        )
+        .join(Hall, Showtime.hall_id == Hall.id)
+        .join(Cinema, Hall.cinema_id == Cinema.id)
+        .join(Movie, Showtime.movie_id == Movie.id)
+        .outerjoin(seat_counts, seat_counts.c.hall_id == Hall.id)
+        .outerjoin(sold_counts, sold_counts.c.showtime_id == Showtime.id)
+        .outerjoin(held_counts, held_counts.c.showtime_id == Showtime.id)
+        .where(
+            Showtime.status == "scheduled",
+            Showtime.end_at > now,
+            Showtime.start_at >= window_start,
+            Showtime.start_at <= window_end,
+        )
+        .order_by(Showtime.start_at)
+        .limit(100)
+    ).all()
+    return [
+        ShowtimeOut(
+            id=showtime.id,
+            movie_id=movie.id,
+            movie_title=movie.title,
+            cinema_id=cinema.id,
+            cinema_name=cinema.name,
+            hall_id=hall.id,
+            hall_name=hall.name,
+            start_at=showtime.start_at,
+            end_at=showtime.end_at,
+            language=showtime.language,
+            base_price=showtime.base_price,
+            available_seats=max(int(capacity) - int(sold) - int(held), 0),
+        )
+        for showtime, movie, hall, cinema, capacity, sold, held in rows
+    ]

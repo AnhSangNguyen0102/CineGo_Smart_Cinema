@@ -7,8 +7,8 @@ from sqlalchemy import func, select
 
 from app.config import get_settings
 from app.dependencies import DbSession
-from app.models import Cinema, FoodItem, Hall, Movie, Seat, SeatHold, Showtime, Ticket
-from app.schemas import CinemaOut, FoodOut, MovieOut, SeatMapOut, SeatOut, ShowtimeOut
+from app.models import Cinema, FoodItem, Hall, Movie, Seat, SeatHold, Showtime, Ticket, Voucher
+from app.schemas import CinemaOut, FoodOut, MovieOut, PublicVoucherOut, SeatMapOut, SeatOut, ShowtimeOut
 
 router = APIRouter(tags=["Catalog"])
 
@@ -18,6 +18,7 @@ def list_movies(
     db: DbSession,
     q: str | None = Query(default=None, max_length=120),
     genre: str | None = Query(default=None, max_length=120),
+    language: str | None = Query(default=None, max_length=80),
     status_filter: Literal["now_showing", "coming_soon"] | None = Query(default=None, alias="status"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
@@ -27,6 +28,8 @@ def list_movies(
         query = query.where(Movie.title.ilike(f"%{q.strip()}%"))
     if genre:
         query = query.where(Movie.genre.ilike(genre.strip()))
+    if language:
+        query = query.where(Movie.language.ilike(language.strip()))
     if status_filter:
         query = query.where(Movie.status == status_filter)
     total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
@@ -192,3 +195,29 @@ def list_food(db: DbSession) -> list[FoodItem]:
             .order_by(FoodItem.category, FoodItem.name)
         ).all()
     )
+
+
+@router.get("/vouchers", response_model=list[PublicVoucherOut])
+def list_public_vouchers(db: DbSession) -> list[Voucher]:
+    now = datetime.now(timezone.utc)
+    vouchers = db.scalars(
+        select(Voucher)
+        .where(Voucher.status == "active")
+        .order_by(Voucher.code)
+    ).all()
+    active_vouchers: list[Voucher] = []
+    for v in vouchers:
+        starts_at = v.starts_at
+        if starts_at is not None and starts_at.tzinfo is None:
+            starts_at = starts_at.replace(tzinfo=timezone.utc)
+        ends_at = v.ends_at
+        if ends_at is not None and ends_at.tzinfo is None:
+            ends_at = ends_at.replace(tzinfo=timezone.utc)
+        if starts_at is not None and starts_at > now:
+            continue
+        if ends_at is not None and ends_at < now:
+            continue
+        if v.usage_limit is not None and v.usage_count >= v.usage_limit:
+            continue
+        active_vouchers.append(v)
+    return active_vouchers

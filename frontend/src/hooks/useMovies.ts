@@ -134,6 +134,34 @@ export function useGenres() {
 }
 
 /**
+ * Hook to extract available languages dynamically from real movie data.
+ */
+export function useLanguages() {
+  const { data: languages = [] } = useQuery<Array<{ code: string; label: string }>>({
+    queryKey: ['distinct-catalog-languages'],
+    queryFn: async () => {
+      const res = await getMovies({ pageSize: 100 });
+      const langMap = new Map<string, string>();
+      (res.items || []).forEach((m) => {
+        if (m.language && typeof m.language === 'string') {
+          const code = m.language.trim().toLowerCase();
+          if (code && !langMap.has(code)) {
+            langMap.set(code, m.languageLabel || code.toUpperCase());
+          }
+        }
+      });
+      return Array.from(langMap.entries())
+        .map(([code, label]) => ({ code, label }))
+        .sort((a, b) => a.label.localeCompare(b.label));
+    },
+    staleTime: 10 * 60 * 1000,
+    gcTime: 30 * 60 * 1000,
+  });
+
+  return languages;
+}
+
+/**
  * Hook to fetch detail of a single movie.
  */
 export function useMovieDetail(id: string | undefined) {

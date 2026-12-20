@@ -6,6 +6,7 @@ export type SortOption = 'title-asc' | 'title-desc' | 'duration-asc' | 'duration
 export interface CatalogFilters {
   q: string;
   genre: string;
+  language: string;
   tab: MovieStatus;
   sort: SortOption;
   page: number;
@@ -18,6 +19,7 @@ export function getFiltersFromURL(): CatalogFilters {
     return {
       q: '',
       genre: 'All',
+      language: 'All',
       tab: 'now_showing',
       sort: 'title-asc',
       page: 1,
@@ -29,12 +31,14 @@ export function getFiltersFromURL(): CatalogFilters {
   const tab: MovieStatus = rawTab === 'coming_soon' ? 'coming_soon' : 'now_showing';
   const q = params.get('q') || '';
   const genre = params.get('genre') || 'All';
+  const language = params.get('lang') || 'All';
   const sort = (params.get('sort') as SortOption) || 'title-asc';
   const page = parseInt(params.get('page') || '1', 10);
 
   return {
     q,
     genre,
+    language,
     tab,
     sort,
     page: isNaN(page) || page < 1 ? 1 : page,
@@ -62,6 +66,14 @@ export function updateURLParams(
       params.set('genre', newValues.genre.trim());
     } else {
       params.delete('genre');
+    }
+  }
+
+  if (newValues.language !== undefined) {
+    if (newValues.language.trim() && newValues.language !== 'All') {
+      params.set('lang', newValues.language.trim());
+    } else {
+      params.delete('lang');
     }
   }
 
@@ -148,6 +160,10 @@ export function useCatalogFilters() {
     updateURLParams({ genre, page: 1 });
   }, []);
 
+  const setLanguage = useCallback((language: string) => {
+    updateURLParams({ language, page: 1 });
+  }, []);
+
   const setTab = useCallback((tab: MovieStatus) => {
     updateURLParams({ tab, page: 1 });
   }, []);
@@ -168,19 +184,25 @@ export function useCatalogFilters() {
     updateURLParams({ genre: 'All', page: 1 });
   }, []);
 
+  const clearLanguage = useCallback(() => {
+    updateURLParams({ language: 'All', page: 1 });
+  }, []);
+
   const clearAll = useCallback(() => {
-    updateURLParams({ q: '', genre: 'All', sort: 'title-asc', page: 1 });
+    updateURLParams({ q: '', genre: 'All', language: 'All', sort: 'title-asc', page: 1 });
   }, []);
 
   return {
     filters,
     setQuery,
     setGenre,
+    setLanguage,
     setTab,
     setSort,
     setPage,
     clearSearch,
     clearGenre,
+    clearLanguage,
     clearAll,
     scrollToDiscover,
   };

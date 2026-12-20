@@ -57,6 +57,7 @@ class ProfileUpdate(BaseModel):
     phone: str | None = Field(default=None, max_length=32)
     current_password: str | None = Field(default=None, min_length=8, max_length=128)
     new_password: str | None = Field(default=None, min_length=8, max_length=128)
+    new_password_confirmation: str | None = Field(default=None, min_length=8, max_length=128)
 
     @field_validator("full_name")
     @classmethod
@@ -72,6 +73,12 @@ class ProfileUpdate(BaseModel):
     def require_current_password_for_password_change(self) -> "ProfileUpdate":
         if self.new_password is not None and self.current_password is None:
             raise ValueError("Current password is required to change password")
+        if (
+            self.new_password is not None
+            and self.new_password_confirmation is not None
+            and self.new_password != self.new_password_confirmation
+        ):
+            raise ValueError("Passwords do not match")
         return self
 
 
@@ -82,6 +89,16 @@ class PasswordResetRequest(BaseModel):
 class PasswordResetConfirm(BaseModel):
     token: str = Field(min_length=32, max_length=256)
     new_password: str = Field(min_length=8, max_length=128)
+    new_password_confirmation: str | None = Field(default=None, min_length=8, max_length=128)
+
+    @model_validator(mode="after")
+    def passwords_match(self) -> "PasswordResetConfirm":
+        if (
+            self.new_password_confirmation is not None
+            and self.new_password != self.new_password_confirmation
+        ):
+            raise ValueError("Passwords do not match")
+        return self
 
 
 class MovieOut(BaseModel):
@@ -170,6 +187,7 @@ class SmartSeatRequest(BaseModel):
     count: int = Field(ge=1, le=8)
     together: bool = True
     preferred_zone: Literal["front", "middle", "back"] | None = None
+    preferred_seat_type: Literal["standard", "vip", "couple"] | None = None
 
 
 class SmartSeatOut(BaseModel):
@@ -203,6 +221,7 @@ class OrderItemOut(BaseModel):
     id: uuid.UUID
     item_type: str
     ref_id: uuid.UUID
+    item_name: str | None = None
     quantity: int
     unit_price: Decimal
     amount: Decimal
@@ -212,6 +231,10 @@ class OrderOut(BaseModel):
     id: uuid.UUID
     order_code: str
     showtime_id: uuid.UUID
+    movie_title: str | None = None
+    cinema_name: str | None = None
+    hall_name: str | None = None
+    showtime_start_at: datetime | None = None
     subtotal: Decimal
     discount: Decimal
     total: Decimal
@@ -220,6 +243,9 @@ class OrderOut(BaseModel):
     created_at: datetime
     items: list[OrderItemOut] = Field(default_factory=list)
     seat_ids: list[uuid.UUID] = Field(default_factory=list)
+    seat_labels: list[str] = Field(default_factory=list)
+    user_email: str | None = None
+    user_full_name: str | None = None
 
 
 class PaymentRequest(BaseModel):
@@ -429,9 +455,132 @@ class AdminVoucherUpdate(BaseModel):
         return self
 
 
+class PublicVoucherOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    code: str
+    voucher_type: str
+    value: Decimal
+    min_order: Decimal
+    max_discount: Decimal
+    starts_at: datetime | None
+    ends_at: datetime | None
+    usage_limit: int | None
+    usage_count: int
+    status: str
+
+
+class AdminFoodOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    name: str
+    category: str
+    price: Decimal
+    stock: int
+    image_url: str | None
+    status: str
+
+
+class AdminHallOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    cinema_id: uuid.UUID
+    name: str
+    hall_type: str
+    rows_count: int
+    columns_count: int
+    status: str
+
+
+class AdminCinemaWithHallsOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    address: str
+    status: str
+    halls: list[AdminHallOut] = Field(default_factory=list)
+
+
+class AdminSeatOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    hall_id: uuid.UUID
+    row_label: str
+    seat_number: int
+    seat_type: str
+    price_modifier: Decimal
+    status: str
+
+
+class AdminSeatUpdate(BaseModel):
+    seat_type: Literal["standard", "vip", "couple", "accessible"] | None = None
+    price_modifier: Decimal | None = Field(default=None, ge=0, max_digits=10, decimal_places=2)
+    status: Literal["active", "inactive"] | None = None
+
+
+class AdminShowtimeUpdate(BaseModel):
+    movie_id: uuid.UUID | None = None
+    hall_id: uuid.UUID | None = None
+    start_at: datetime | None = None
+    end_at: datetime | None = None
+    base_price: Decimal | None = Field(default=None, ge=0, max_digits=10, decimal_places=2)
+    language: str | None = Field(default=None, max_length=80)
+    status: Literal["scheduled", "cancelled", "completed"] | None = None
+
+    @model_validator(mode="after")
+    def check_times(self) -> "AdminShowtimeUpdate":
+        if self.start_at is not None and self.start_at.tzinfo is None:
+            raise ValueError("Showtime timestamps must include a timezone")
+        if self.end_at is not None and self.end_at.tzinfo is None:
+            raise ValueError("Showtime timestamps must include a timezone")
+        if self.start_at is not None and self.end_at is not None and self.end_at <= self.start_at:
+            raise ValueError("Showtime end must be after start")
+        return self
+
+
+class AdminShowtimeOut(BaseModel):
+    id: uuid.UUID
+    movie_id: uuid.UUID
+    movie_title: str
+    cinema_id: uuid.UUID
+    cinema_name: str
+    hall_id: uuid.UUID
+    hall_name: str
+    start_at: datetime
+    end_at: datetime
+    base_price: Decimal
+    language: str | None
+    status: str
+    sold_seats: int = 0
+    capacity: int = 0
+
+
+class TopMoviePoint(BaseModel):
+    movie_id: uuid.UUID
+    movie_title: str
+    revenue: Decimal
+    tickets_sold: int
+
+
+class ShowtimeOccupancyPoint(BaseModel):
+    showtime_id: uuid.UUID
+    movie_title: str
+    cinema_name: str
+    hall_name: str
+    start_at: datetime
+    tickets_sold: int
+    capacity: int
+    occupancy_rate: Decimal
+
+
 class DashboardOut(BaseModel):
     revenue: Decimal
     tickets_sold: int
     paid_orders: int
     occupancy_rate: Decimal
     revenue_by_day: list[dict[str, str | Decimal | int]]
+    top_movies: list[TopMoviePoint] = Field(default_factory=list)
+    showtime_occupancy: list[ShowtimeOccupancyPoint] = Field(default_factory=list)

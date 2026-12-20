@@ -96,6 +96,7 @@ export const CheckoutPage: React.FC = () => {
   // Cancellation state
   const [isCancelling, setIsCancelling] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const paymentCompletedRef = useRef(false);
 
   // 1. Compute countdown timer
   useEffect(() => {
@@ -145,9 +146,10 @@ export const CheckoutPage: React.FC = () => {
 
   const isConfirmDisabled = Boolean(confirmDisabledReason);
 
-  // 2. Redirect to home only after rehydration finishes, if there are no holdIds in store and it wasn't due to expiration
+  // 2. Redirect to home only after rehydration finishes, if there are no holdIds in store and it wasn't due to expiration or completed payment
   useEffect(() => {
     if (!hasHydrated) return;
+    if (paymentCompletedRef.current) return;
     if (isExpired) return;
     if (!holdIds || holdIds.length === 0) {
       navigate('/', { replace: true });
@@ -263,11 +265,12 @@ export const CheckoutPage: React.FC = () => {
       });
 
       if (res.status === 'succeeded') {
-        reset();
+        paymentCompletedRef.current = true;
         const ticketCodesParam = res.ticket_codes?.length
           ? `?new=${encodeURIComponent(res.ticket_codes.join(','))}`
           : '';
         navigate(`/tickets${ticketCodesParam}`, { replace: true });
+        reset();
       } else {
         // Backend simulated failure response
         idempotencyKeyRef.current = generateIdempotencyKey();

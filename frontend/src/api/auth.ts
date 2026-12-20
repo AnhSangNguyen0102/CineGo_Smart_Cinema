@@ -49,3 +49,48 @@ export async function me(): Promise<UserPublic> {
   const { data } = await apiClient.get<UserPublic>('/auth/me');
   return data;
 }
+
+export interface UpdateProfilePayload {
+  full_name?: string;
+  phone?: string | null;
+  current_password?: string;
+  new_password?: string;
+  new_password_confirmation?: string;
+}
+
+/**
+ * Update current user's profile or password.
+ * Endpoint: PATCH /api/v1/auth/me
+ */
+export async function updateProfile(payload: UpdateProfilePayload): Promise<UserPublic> {
+  const { data } = await apiClient.patch<UserPublic>('/auth/me', payload);
+  return data;
+}
+
+export interface PasswordResetRequestResponse {
+  message: string;
+  demo_token?: string;
+}
+
+/**
+ * Request a one-time password reset token.
+ * Endpoint: POST /api/v1/auth/password-reset/request
+ */
+export async function requestPasswordReset(email: string): Promise<PasswordResetRequestResponse> {
+  const { data } = await apiClient.post<PasswordResetRequestResponse>('/auth/password-reset/request', {
+    email: email.trim().toLowerCase(),
+  });
+  return data;
+}
+
+/**
+ * Confirm password reset using one-time token and new password.
+ * Endpoint: POST /api/v1/auth/password-reset/confirm
+ */
+export async function confirmPasswordReset(payload: {
+  token: string;
+  new_password: string;
+  new_password_confirmation: string;
+}): Promise<void> {
+  await apiClient.post('/auth/password-reset/confirm', payload);
+}

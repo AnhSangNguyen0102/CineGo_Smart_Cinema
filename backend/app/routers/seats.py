@@ -187,6 +187,12 @@ def recommend_seats(
     if not available:
         return SmartSeatOut(recommendations=[], seats_together=payload.together)
 
+    all_by_row: dict[str, list[SeatOut]] = {}
+    for seat in seat_map.seats:
+        all_by_row.setdefault(seat.row_label, []).append(seat)
+    for row_seats in all_by_row.values():
+        row_seats.sort(key=lambda s: s.seat_number)
+
     row_names = sorted({seat.row_label for seat in available})
     row_midpoint = (len(row_names) - 1) / 2
     requested_row = {
@@ -197,6 +203,38 @@ def recommend_seats(
     by_row: dict[str, list[SeatOut]] = {}
     for seat in available:
         by_row.setdefault(seat.row_label, []).append(seat)
+
+    def _orphan_penalty(row_name: str, group: list[SeatOut]) -> float:
+        full_row = all_by_row.get(row_name, [])
+        if not full_row or not group:
+            return 0.0
+        selected_nums = {s.seat_number for s in group}
+        first_idx = next((i for i, s in enumerate(full_row) if s.seat_number == group[0].seat_number), -1)
+        last_idx = next((i for i, s in enumerate(full_row) if s.seat_number == group[-1].seat_number), -1)
+        penalty = 0.0
+        if first_idx >= 1:
+            left1 = full_row[first_idx - 1]
+            left2_blocked = first_idx == 1 or (
+                full_row[first_idx - 2].status != "available"
+                or full_row[first_idx - 2].seat_number in selected_nums
+            )
+            if left1.status == "available" and left2_blocked:
+                penalty += 2.5
+        if last_idx != -1 and last_idx + 1 < len(full_row):
+            right1 = full_row[last_idx + 1]
+            right2_blocked = last_idx + 2 >= len(full_row) or (
+                full_row[last_idx + 2].status != "available"
+                or full_row[last_idx + 2].seat_number in selected_nums
+            )
+            if right1.status == "available" and right2_blocked:
+                penalty += 2.5
+        return penalty
+
+    def _type_bonus(seats_group: list[SeatOut]) -> float:
+        if not payload.preferred_seat_type:
+            return 0.0
+        matches = sum(1 for s in seats_group if s.seat_type == payload.preferred_seat_type)
+        return -1.5 * (matches / len(seats_group))
 
     candidates: list[tuple[float, list[SeatOut]]] = []
     for row_index, row_name in enumerate(row_names):
@@ -211,12 +249,21 @@ def recommend_seats(
                     continue
                 row_center = (group[0].seat_number + group[-1].seat_number) / 2
                 row_seat_midpoint = (max(item.seat_number for item in row) + 1) / 2
-                score = abs(row_index - requested_row) * 3 + abs(row_center - row_seat_midpoint)
+                score = (
+                    abs(row_index - requested_row) * 3
+                    + abs(row_center - row_seat_midpoint)
+                    + _orphan_penalty(row_name, group)
+                    + _type_bonus(group)
+                )
                 candidates.append((score, group))
         else:
             seat_midpoint = (max(seat.seat_number for seat in row) + 1) / 2
             for seat in row:
-                score = abs(row_index - requested_row) * 3 + abs(seat.seat_number - seat_midpoint)
+                score = (
+                    abs(row_index - requested_row) * 3
+                    + abs(seat.seat_number - seat_midpoint)
+                    + _type_bonus([seat])
+                )
                 candidates.append((score, [seat]))
     candidates.sort(key=lambda entry: entry[0])
     recommendations = []
@@ -238,6 +285,7 @@ def recommend_seats(
                     seat.seat_number
                     - (max(item.seat_number for item in by_row[seat.row_label]) + 1) / 2
                 )
+                + _type_bonus([seat])
             ),
         )
         recommendations = [[seat.id for seat in ranked[: payload.count]]]
