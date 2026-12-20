@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowUpDown, Loader2, X } from 'lucide-react';
+import { ArrowUpDown, Globe, Loader2, X } from 'lucide-react';
 import { Movie, MovieStatus, formatGenre } from '../../types/movie';
 import Tabs, { TabItem } from '../ui/Tabs';
 import GenreChip from '../ui/GenreChip';
@@ -9,7 +9,7 @@ import ErrorState from '../ui/ErrorState';
 import { MovieCardSkeleton } from '../ui/Skeletons';
 import TrailerModal from '../ui/TrailerModal';
 import ScrollReveal from '../effects/ScrollReveal';
-import { useGenres, useInfiniteMovies, useMovieCount } from '../../hooks/useMovies';
+import { useGenres, useInfiniteMovies, useLanguages, useMovieCount } from '../../hooks/useMovies';
 import { useCatalogFilters, SortOption, SORT_LABELS } from '../../hooks/useCatalogFilters';
 
 /** 5 columns × 3 rows on desktop. */
@@ -18,24 +18,29 @@ const PAGE_SIZE = 15;
 const GRID_CLASS = 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 sm:gap-5';
 
 export const MovieDiscovery: React.FC = () => {
-  const { filters, setGenre, setTab, setSort, clearSearch, clearAll } = useCatalogFilters();
+  const { filters, setGenre, setLanguage, setTab, setSort, clearSearch, clearLanguage, clearAll } =
+    useCatalogFilters();
   const genres = useGenres();
+  const languages = useLanguages();
   const [activeTrailerMovie, setActiveTrailerMovie] = useState<Movie | null>(null);
 
   const genreFilter = filters.genre !== 'All' ? filters.genre : undefined;
+  const languageFilter = filters.language !== 'All' ? filters.language : undefined;
 
   const { data, isLoading, isError, refetch, fetchNextPage, hasNextPage, isFetchingNextPage } =
     useInfiniteMovies({
       status: filters.tab,
       q: filters.q,
       genre: genreFilter,
+      language: languageFilter,
       sort: filters.sort,
       pageSize: PAGE_SIZE,
     });
 
-  // Tab badges count each status under the same search/genre filters.
-  const nowShowingCount = useMovieCount({ status: 'now_showing', q: filters.q, genre: genreFilter });
-  const comingSoonCount = useMovieCount({ status: 'coming_soon', q: filters.q, genre: genreFilter });
+  // Tab badges count each status under the same search/genre/language filters.
+  const countFilters = { q: filters.q, genre: genreFilter, language: languageFilter };
+  const nowShowingCount = useMovieCount({ status: 'now_showing', ...countFilters });
+  const comingSoonCount = useMovieCount({ status: 'coming_soon', ...countFilters });
 
   const movies = data?.pages.flatMap((page) => page.items) ?? [];
   const total = data?.pages[0]?.total ?? 0;
@@ -86,6 +91,19 @@ export const MovieDiscovery: React.FC = () => {
               </button>
             </span>
           )}
+          {languageFilter && (
+            <span className="shrink-0 inline-flex items-center gap-1.5 pl-3 pr-1.5 min-h-[36px] rounded-full bg-white/10 border border-white/20 text-white text-sm font-medium">
+              <span>{languages.find((l) => l.code === languageFilter)?.label ?? languageFilter.toUpperCase()}</span>
+              <button
+                type="button"
+                onClick={clearLanguage}
+                className="p-1 hover:bg-white/20 rounded-full transition-colors cursor-pointer text-slate-300 hover:text-white"
+                aria-label="Xoá bộ lọc ngôn ngữ"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </span>
+          )}
           {['All', ...genres].map((genre) => {
             const isSelected = (filters.genre || 'All') === genre;
             return (
@@ -100,6 +118,31 @@ export const MovieDiscovery: React.FC = () => {
             );
           })}
         </div>
+
+        {languages.length > 1 && (
+          <div className="relative shrink-0">
+            <label htmlFor="movie-language" className="sr-only">
+              Lọc theo ngôn ngữ
+            </label>
+            <select
+              id="movie-language"
+              value={filters.language}
+              onChange={(e) => setLanguage(e.target.value)}
+              title="Ngôn ngữ"
+              className="appearance-none w-9 sm:w-auto pl-9 pr-0 sm:pr-4 min-h-[36px] bg-white/5 border border-white/10 hover:bg-white/10 rounded-full text-sm text-transparent sm:text-white font-medium transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-brand"
+            >
+              <option className="bg-[#0b0e1a] text-white" value="All">
+                Mọi ngôn ngữ
+              </option>
+              {languages.map((lang) => (
+                <option key={lang.code} className="bg-[#0b0e1a] text-white" value={lang.code}>
+                  {lang.label}
+                </option>
+              ))}
+            </select>
+            <Globe className="absolute left-2.5 sm:left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+          </div>
+        )}
 
         <div className="relative shrink-0">
           <label htmlFor="movie-sort" className="sr-only">
@@ -137,7 +180,7 @@ export const MovieDiscovery: React.FC = () => {
             message="Không tải được danh sách phim. Bấm Thử lại để tải lại."
           />
         ) : movies.length === 0 ? (
-          filters.q || genreFilter ? (
+          filters.q || genreFilter || languageFilter ? (
             <EmptyState
               type="search"
               description={`Không có phim ${filters.tab === 'now_showing' ? 'đang chiếu' : 'sắp chiếu'} nào khớp với bộ lọc của bạn.`}

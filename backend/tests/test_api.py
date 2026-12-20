@@ -15,7 +15,7 @@ os.environ["CORS_ORIGINS"] = "http://localhost:3000"
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
-from sqlalchemy import DateTime, event
+from sqlalchemy import DateTime, event, select
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.config import Settings
@@ -501,7 +501,271 @@ def test_tickets_endpoints_include_poster_url() -> None:
         )
         assert both.status_code == 422
 
+def test_password_reset_profile_update_and_session_revocation() -> None:
+    email = f"reset-{uuid.uuid4().hex[:8]}@example.com"
+    with TestClient(app) as client:
+        reg = client.post(
+            "/api/v1/auth/register",
+            json={
+                "full_name": "Reset User",
+                "email": email,
+                "phone": "0901112222",
+                "password": "OldPassword123",
+                "password_confirmation": "OldPassword123",
+            },
+        )
+        assert reg.status_code == 201
 
+        login = client.post("/api/v1/auth/login", json={"email": email, "password": "OldPassword123"})
+        assert login.status_code == 200
+        headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+        # Update name & password
+        patch = client.patch(
+            "/api/v1/auth/me",
+            headers=headers,
+            json={
+                "full_name": "Updated Name",
+                "current_password": "OldPassword123",
+                "new_password": "NewPassword123",
+                "new_password_confirmation": "NewPassword123",
+            },
+        )
+        assert patch.status_code == 200
+        assert patch.json()["full_name"] == "Updated Name"
+
+        # Old session was revoked upon password change
+        assert client.get("/api/v1/auth/me", headers=headers).status_code == 401
+
+        # Password reset request in non-production demo mode returns demo_token
+        req_reset = client.post("/api/v1/auth/password-reset/request", json={"email": email})
+        assert req_reset.status_code == 202
+        demo_token = req_reset.json().get("demo_token")
+        assert demo_token and len(demo_token) >= 32
+
+        # Mismatched confirmation fails
+        bad_confirm = client.post(
+            "/api/v1/auth/password-reset/confirm",
+            json={
+                "token": demo_token,
+                "new_password": "FinalPassword123",
+                "new_password_confirmation": "Mismatch123",
+            },
+        )
+        assert bad_confirm.status_code == 422
+
+        confirm = client.post(
+            "/api/v1/auth/password-reset/confirm",
+            json={
+                "token": demo_token,
+                "new_password": "FinalPassword123",
+                "new_password_confirmation": "FinalPassword123",
+            },
+        )
+        assert confirm.status_code == 204
+
+        login_final = client.post(
+            "/api/v1/auth/login", json={"email": email, "password": "FinalPassword123"}
+        )
+        assert login_final.status_code == 200
+
+
+def test_catalog_language_vouchers_smart_seat_staff_checkin_and_admin_crud() -> None:
+    from app.models import Voucher
+
+    staff_email = f"staff-{uuid.uuid4().hex[:8]}@example.com"
+    admin_email = f"adm-{uuid.uuid4().hex[:8]}@example.com"
+    cust_email = f"cust-{uuid.uuid4().hex[:8]}@example.com"
+    now = datetime.now(timezone.utc)
+
+    with engine.begin() as conn:
+        conn.execute(
+            User.__table__.insert().values(
+                full_name="Staff Gate",
+                email=staff_email,
+                password_hash=hash_password("StaffPass123"),
+                role="staff",
+                status="active",
+            )
+        )
+        conn.execute(
+            User.__table__.insert().values(
+                full_name="Super Admin",
+                email=admin_email,
+                password_hash=hash_password("AdminPass123"),
+                role="admin",
+                status="active",
+            )
+        )
+
+    with TestClient(app) as client:
+        assert (
+            client.post(
+                "/api/v1/auth/register",
+                json={
+                    "full_name": "Smart Customer",
+                    "email": cust_email,
+                    "password": "CustPass123",
+                    "password_confirmation": "CustPass123",
+                },
+            ).status_code
+            == 201
+        )
+        cust_headers = {
+            "Authorization": f"Bearer {client.post('/api/v1/auth/login', json={'email': cust_email, 'password': 'CustPass123'}).json()['access_token']}"
+        }
+        staff_headers = {
+            "Authorization": f"Bearer {client.post('/api/v1/auth/login', json={'email': staff_email, 'password': 'StaffPass123'}).json()['access_token']}"
+        }
+        admin_headers = {
+            "Authorization": f"Bearer {client.post('/api/v1/auth/login', json={'email': admin_email, 'password': 'AdminPass123'}).json()['access_token']}"
+        }
+
+        with SessionLocal() as db:
+            m1 = Movie(title="Lang Film VI", duration_minutes=110, language="vi", status="now_showing")
+            m2 = Movie(title="Lang Film EN", duration_minutes=120, language="en", status="now_showing")
+            c1 = Cinema(name="Cine Test", address="Addr 1", status="active")
+            db.add_all([m1, m2, c1])
+            db.flush()
+            h1 = Hall(cinema_id=c1.id, name="Hall X", hall_type="2D", rows_count=1, columns_count=5, status="active")
+            db.add(h1)
+            db.flush()
+            seats = [
+                Seat(hall_id=h1.id, row_label="A", seat_number=i, seat_type="standard", price_modifier=Decimal("0"), status="active")
+                for i in range(1, 6)
+            ]
+            db.add_all(seats)
+            db.flush()
+            st_future = Showtime(
+                movie_id=m1.id,
+                hall_id=h1.id,
+                start_at=now + timedelta(hours=3),
+                end_at=now + timedelta(hours=5),
+                base_price=Decimal("90000"),
+                status="scheduled",
+            )
+            st_past = Showtime(
+                movie_id=m2.id,
+                hall_id=h1.id,
+                start_at=now - timedelta(hours=5),
+                end_at=now - timedelta(hours=3),
+                base_price=Decimal("90000"),
+                status="scheduled",
+            )
+            v_active = Voucher(
+                code=f"PROMO{uuid.uuid4().hex[:5].upper()}",
+                voucher_type="percent",
+                value=Decimal("10"),
+                min_order=Decimal("50000"),
+                max_discount=Decimal("30000"),
+                status="active",
+            )
+            db.add_all([st_future, st_past, v_active])
+            db.commit()
+            st_future_id = str(st_future.id)
+            st_past_id = str(st_past.id)
+            seat1_id = str(seats[0].id)
+            seat2_id = str(seats[1].id)
+            seat5_id = str(seats[4].id)
+            promo_code = v_active.code
+
+        # Language filter & public vouchers
+        vi_movies = client.get("/api/v1/movies?language=vi").json()["items"]
+        assert any(m["title"] == "Lang Film VI" for m in vi_movies)
+        assert all(m["language"] == "vi" for m in vi_movies)
+        assert any(v["code"] == promo_code for v in client.get("/api/v1/vouchers").json())
+
+        # Smart seat: requesting 2 seats in a 5-seat row avoids leaving A1/A5 orphaned
+        ss = client.post(
+            f"/api/v1/showtimes/{st_future_id}/smart-seat",
+            headers=cust_headers,
+            json={"count": 2, "together": True, "preferred_zone": "middle"},
+        )
+        assert ss.status_code == 200
+        recs = ss.json()["recommendations"]
+        assert recs and len(recs[0]) == 2
+        assert recs[0] != [seat2_id, str(uuid.UUID(seat2_id))]  # picks A3-A4 or A2-A3 without leaving A1 isolated
+
+        # Hold A1+A2, create order, pay, then check-in
+        hold = client.post(
+            f"/api/v1/showtimes/{st_future_id}/seat-holds",
+            headers=cust_headers,
+            json={"seat_ids": [seat1_id, seat2_id]},
+        )
+        assert hold.status_code == 201
+        order_res = client.post(
+            "/api/v1/orders",
+            headers=cust_headers,
+            json={"showtime_id": st_future_id, "seat_ids": [seat1_id, seat2_id], "food_items": []},
+        )
+        assert order_res.status_code == 201
+        order_data = order_res.json()
+        assert order_data["movie_title"] == "Lang Film VI"
+        assert order_data["seat_labels"] == ["A1", "A2"]
+
+        pay_res = client.post(
+            f"/api/v1/orders/{order_data['id']}/payments",
+            headers=cust_headers,
+            json={"idempotency_key": f"idem-{uuid.uuid4().hex}", "payment_method": "mock_card", "simulated_result": "succeeded"},
+        )
+        assert pay_res.status_code == 200
+        payment_id = pay_res.json()["payment_id"]
+        qr_token = pay_res.json()["qr_tokens"][0]
+        assert client.get(f"/api/v1/payments/{payment_id}", headers=cust_headers).status_code == 200
+
+        # Staff showtimes + check-in + duplicate check-in
+        assert len(client.get("/api/v1/staff/showtimes", headers=staff_headers).json()) >= 1
+        ci1 = client.post("/api/v1/staff/check-in", headers=staff_headers, json={"qr_token": qr_token})
+        assert ci1.status_code == 200
+        assert ci1.json()["result"] == "checked_in"
+        ci2 = client.post("/api/v1/staff/check-in", headers=staff_headers, json={"qr_token": qr_token})
+        assert ci2.status_code == 200
+        assert ci2.json()["result"] == "already_used"
+
+        # Past showtime ticket auto-expires on GET /tickets
+        with SessionLocal() as db:
+            cust_user = db.scalar(select(User).where(User.email == cust_email))
+            assert cust_user is not None
+            past_order = Order(
+                order_code=f"PAST{uuid.uuid4().hex[:6].upper()}",
+                user_id=cust_user.id,
+                showtime_id=uuid.UUID(st_past_id),
+                subtotal=Decimal("90000"),
+                discount=Decimal("0"),
+                total=Decimal("90000"),
+                payment_status="paid",
+                order_status="confirmed",
+            )
+            db.add(past_order)
+            db.flush()
+            past_ticket = Ticket(
+                order_id=past_order.id,
+                showtime_id=uuid.UUID(st_past_id),
+                seat_id=uuid.UUID(seat5_id),
+                ticket_code=f"TKPAST{uuid.uuid4().hex[:5].upper()}",
+                status="issued",
+            )
+            db.add(past_ticket)
+            db.commit()
+            past_code = past_ticket.ticket_code
+
+        my_tickets = client.get("/api/v1/tickets", headers=cust_headers).json()
+        expired_t = next(t for t in my_tickets if t["ticket_code"] == past_code)
+        assert expired_t["status"] == "expired"
+
+        # Admin list/edit/dashboard endpoints
+        assert client.get("/api/v1/admin/movies", headers=admin_headers).status_code == 200
+        assert client.get("/api/v1/admin/cinemas", headers=admin_headers).status_code == 200
+        assert client.get("/api/v1/admin/food", headers=admin_headers).status_code == 200
+        assert client.get("/api/v1/admin/vouchers", headers=admin_headers).status_code == 200
+        assert len(client.get(f"/api/v1/admin/users?q={cust_email}", headers=admin_headers).json()) == 1
+        assert len(client.get(f"/api/v1/admin/orders?q={order_data['order_code']}", headers=admin_headers).json()) == 1
+        assert client.patch(f"/api/v1/admin/seats/{seat1_id}", headers=admin_headers, json={"seat_type": "vip", "price_modifier": 20000}).status_code == 409
+        assert client.patch(f"/api/v1/admin/seats/{seat5_id}", headers=admin_headers, json={"seat_type": "vip", "price_modifier": 20000}).status_code == 200
+        assert client.patch(f"/api/v1/admin/showtimes/{st_future_id}", headers=admin_headers, json={"base_price": 110000}).status_code == 200
+        dash = client.get("/api/v1/admin/dashboard", headers=admin_headers).json()
+        assert "top_movies" in dash and len(dash["top_movies"]) >= 1
+        assert "showtime_occupancy" in dash and len(dash["showtime_occupancy"]) >= 1
 
 
 def test_movie_list_supports_server_side_sort() -> None:

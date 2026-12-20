@@ -167,6 +167,8 @@ describe('TicketsPage', () => {
     // Ticket 1: 3 days in future
     // Ticket 2: 1 day in future (soonest upcoming)
     // Ticket 3: in the past
+    const dayMs = 24 * 60 * 60 * 1000;
+    const nowMs = Date.now();
     const unsortedTickets: ticketsApi.TicketItem[] = [
       {
         ticket_code: 'TK_FUTURE_LATER',
@@ -174,7 +176,7 @@ describe('TicketsPage', () => {
         movie_title: 'Movie Later',
         cinema_name: 'Cinema A',
         hall_name: 'Hall 1',
-        start_at: '2026-11-28T12:00:00Z',
+        start_at: new Date(nowMs + 5 * dayMs).toISOString(),
         seat_label: 'A1',
         qr_token: 'token-later',
         checked_in_at: null,
@@ -185,7 +187,7 @@ describe('TicketsPage', () => {
         movie_title: 'Movie Past',
         cinema_name: 'Cinema A',
         hall_name: 'Hall 1',
-        start_at: '2026-11-20T12:00:00Z',
+        start_at: new Date(nowMs - 5 * dayMs).toISOString(),
         seat_label: 'A2',
         qr_token: 'token-past',
         checked_in_at: null,
@@ -196,7 +198,7 @@ describe('TicketsPage', () => {
         movie_title: 'Movie Soonest',
         cinema_name: 'Cinema A',
         hall_name: 'Hall 1',
-        start_at: '2026-11-25T12:00:00Z',
+        start_at: new Date(nowMs + 1 * dayMs).toISOString(),
         seat_label: 'A3',
         qr_token: 'token-soon',
         checked_in_at: null,

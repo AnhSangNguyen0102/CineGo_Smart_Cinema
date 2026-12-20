@@ -1,7 +1,19 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useLocation, Link, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { User, Menu, X, Search, ChevronDown, Ticket, Receipt, LogOut, ScanLine } from 'lucide-react';
+import {
+  User,
+  Menu,
+  X,
+  Search,
+  ChevronDown,
+  Ticket,
+  Receipt,
+  LogOut,
+  ScanLine,
+  LayoutDashboard,
+  UserCircle,
+} from 'lucide-react';
 import CineGoLogo from '../CineGoLogo';
 import NavbarSearch from './NavbarSearch';
 import NavbarCinemaSelect from './NavbarCinemaSelect';
@@ -27,12 +39,18 @@ export const Navbar: React.FC<NavbarProps> = () => {
   const isStaff = user?.role === 'staff' || user?.role === 'admin';
 
   // On other pages the Discover section lives on Home.
-  const isHome = useLocation().pathname === '/';
+  const location = useLocation();
+  const isHome = location.pathname === '/';
   const { filters, setTab, scrollToDiscover } = useCatalogFilters();
 
   const tabLinks: { tab: MovieStatus; label: string }[] = [
     { tab: 'now_showing', label: 'Đang chiếu' },
     { tab: 'coming_soon', label: 'Sắp chiếu' },
+  ];
+
+  const pageLinks: { to: string; label: string }[] = [
+    { to: '/cinemas', label: 'Rạp' },
+    { to: '/offers', label: 'Ưu đãi' },
   ];
 
   const openTab = (e: React.MouseEvent, tab: MovieStatus) => {
@@ -139,6 +157,20 @@ export const Navbar: React.FC<NavbarProps> = () => {
                   {label}
                 </a>
               ))}
+              {pageLinks.map(({ to, label }) => (
+                <Link
+                  key={to}
+                  to={to}
+                  className={cn(
+                    'text-sm transition-colors',
+                    location.pathname === to
+                      ? 'font-semibold text-white'
+                      : 'font-medium text-cinema-muted hover:text-white'
+                  )}
+                >
+                  {label}
+                </Link>
+              ))}
             </nav>
           </div>
 
@@ -196,6 +228,24 @@ export const Navbar: React.FC<NavbarProps> = () => {
                           <Receipt className="w-3.5 h-3.5 text-brand" />
                           <span>Đơn hàng của tôi</span>
                         </Link>
+                        <Link
+                          to="/profile"
+                          onClick={() => setUserMenuOpen(false)}
+                          className="flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-slate-200 hover:text-white hover:bg-white/10 transition-colors"
+                        >
+                          <UserCircle className="w-3.5 h-3.5 text-brand" />
+                          <span>Hồ sơ</span>
+                        </Link>
+                        {user.role === 'admin' && (
+                          <Link
+                            to="/admin"
+                            onClick={() => setUserMenuOpen(false)}
+                            className="flex items-center gap-2.5 px-3.5 py-2 text-xs font-medium text-slate-200 hover:text-white hover:bg-white/10 transition-colors"
+                          >
+                            <LayoutDashboard className="w-3.5 h-3.5 text-brand" />
+                            <span>Quản trị</span>
+                          </Link>
+                        )}
                         {isStaff && (
                           <Link
                             to="/staff/check-in"
@@ -284,6 +334,16 @@ export const Navbar: React.FC<NavbarProps> = () => {
               {label}
             </a>
           ))}
+          {pageLinks.map(({ to, label }) => (
+            <Link
+              key={to}
+              to={to}
+              onClick={() => setMobileMenuOpen(false)}
+              className="block px-3 py-2.5 rounded-btn text-base font-semibold text-white hover:bg-cinema-surface"
+            >
+              {label}
+            </Link>
+          ))}
           <NavbarCinemaSelect
             variant="list"
             className="md:hidden pt-2 border-t border-cinema-border/60"
@@ -312,6 +372,24 @@ export const Navbar: React.FC<NavbarProps> = () => {
                   <Receipt className="w-4 h-4 text-brand" />
                   <span>Đơn hàng của tôi</span>
                 </Link>
+                <Link
+                  to="/profile"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="flex items-center gap-2 px-3 py-2.5 text-sm font-semibold rounded-btn bg-cinema-surface text-cinema-text border border-cinema-border hover:bg-cinema-hover"
+                >
+                  <UserCircle className="w-4 h-4 text-brand" />
+                  <span>Hồ sơ</span>
+                </Link>
+                {user.role === 'admin' && (
+                  <Link
+                    to="/admin"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex items-center gap-2 px-3 py-2.5 text-sm font-semibold rounded-btn bg-cinema-surface text-cinema-text border border-cinema-border hover:bg-cinema-hover"
+                  >
+                    <LayoutDashboard className="w-4 h-4 text-brand" />
+                    <span>Quản trị</span>
+                  </Link>
+                )}
                 {isStaff && (
                   <Link
                     to="/staff/check-in"

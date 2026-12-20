@@ -20,6 +20,7 @@ export const SORT_LABELS: Record<SortOption, string> = {
 export interface CatalogFilters {
   q: string;
   genre: string;
+  language: string;
   tab: MovieStatus;
   sort: SortOption;
 }
@@ -31,6 +32,7 @@ export function getFiltersFromURL(): CatalogFilters {
     return {
       q: '',
       genre: 'All',
+      language: 'All',
       tab: 'now_showing',
       sort: DEFAULT_SORT,
     };
@@ -41,10 +43,11 @@ export function getFiltersFromURL(): CatalogFilters {
   const tab: MovieStatus = rawTab === 'coming_soon' ? 'coming_soon' : 'now_showing';
   const q = params.get('q') || '';
   const genre = params.get('genre') || 'All';
+  const language = params.get('lang') || 'All';
   const rawSort = params.get('sort') as SortOption | null;
   const sort = rawSort && SORT_OPTIONS.includes(rawSort) ? rawSort : DEFAULT_SORT;
 
-  return { q, genre, tab, sort };
+  return { q, genre, language, tab, sort };
 }
 
 export function updateURLParams(
@@ -68,6 +71,14 @@ export function updateURLParams(
       params.set('genre', newValues.genre.trim());
     } else {
       params.delete('genre');
+    }
+  }
+
+  if (newValues.language !== undefined) {
+    if (newValues.language.trim() && newValues.language !== 'All') {
+      params.set('lang', newValues.language.trim());
+    } else {
+      params.delete('lang');
     }
   }
 
@@ -149,6 +160,10 @@ export function useCatalogFilters() {
     updateURLParams({ genre });
   }, []);
 
+  const setLanguage = useCallback((language: string) => {
+    updateURLParams({ language });
+  }, []);
+
   const setTab = useCallback((tab: MovieStatus) => {
     updateURLParams({ tab });
   }, []);
@@ -165,18 +180,24 @@ export function useCatalogFilters() {
     updateURLParams({ genre: 'All' });
   }, []);
 
+  const clearLanguage = useCallback(() => {
+    updateURLParams({ language: 'All' });
+  }, []);
+
   const clearAll = useCallback(() => {
-    updateURLParams({ q: '', genre: 'All', sort: DEFAULT_SORT });
+    updateURLParams({ q: '', genre: 'All', language: 'All', sort: DEFAULT_SORT });
   }, []);
 
   return {
     filters,
     setQuery,
     setGenre,
+    setLanguage,
     setTab,
     setSort,
     clearSearch,
     clearGenre,
+    clearLanguage,
     clearAll,
     scrollToDiscover,
   };

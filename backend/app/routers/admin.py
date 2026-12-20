@@ -3,8 +3,9 @@ from datetime import date, datetime, time, timezone
 from decimal import Decimal
 
 from fastapi import APIRouter, HTTPException, Query, status
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
 from app.dependencies import AdminUser, DbSession
 from app.models import (
@@ -26,15 +27,22 @@ from app.routers.seats import seat_socket_manager
 from app.schemas import (
     AdminCinemaCreate,
     AdminCinemaUpdate,
+    AdminCinemaWithHallsOut,
     AdminFoodCreate,
+    AdminFoodOut,
     AdminFoodUpdate,
     AdminHallCreate,
+    AdminHallOut,
     AdminHallStatusUpdate,
     AdminMovieCreate,
     AdminMovieUpdate,
     AdminSeatLayoutCreate,
+    AdminSeatOut,
     AdminSeatStatusUpdate,
+    AdminSeatUpdate,
     AdminShowtimeCreate,
+    AdminShowtimeOut,
+    AdminShowtimeUpdate,
     AdminUserUpdate,
     AdminVoucherCreate,
     AdminVoucherUpdate,
@@ -43,10 +51,46 @@ from app.schemas import (
     FoodOut,
     MovieOut,
     OrderOut,
+    PublicVoucherOut,
+    ShowtimeOccupancyPoint,
+    TopMoviePoint,
     UserPublic,
 )
 
 router = APIRouter(prefix="/admin", tags=["Administration"])
+
+
+def _as_utc(dt: datetime) -> datetime:
+    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
+
+
+@router.get("/movies", response_model=dict)
+def admin_list_movies(
+    user: AdminUser,
+    db: DbSession,
+    q: str | None = Query(default=None, max_length=120),
+    status_filter: str | None = Query(default=None, alias="status"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=50, ge=1, le=200),
+) -> dict:
+    del user
+    query = select(Movie)
+    if q:
+        query = query.where(Movie.title.ilike(f"%{q.strip()}%"))
+    if status_filter:
+        query = query.where(Movie.status == status_filter)
+    total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
+    movies = db.scalars(
+        query.order_by(Movie.created_at.desc(), Movie.title)
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).all()
+    return {
+        "items": [MovieOut.model_validate(movie).model_dump(mode="json") for movie in movies],
+        "page": page,
+        "page_size": page_size,
+        "total": total,
+    }
 
 
 @router.post("/movies", response_model=MovieOut, status_code=status.HTTP_201_CREATED)
@@ -85,6 +129,26 @@ def deactivate_movie(movie_id: uuid.UUID, user: AdminUser, db: DbSession) -> Non
         raise HTTPException(status_code=404, detail="Movie not found")
     movie.status = "inactive"
     db.commit()
+
+
+@router.get("/cinemas", response_model=list[AdminCinemaWithHallsOut])
+def admin_list_cinemas(user: AdminUser, db: DbSession) -> list[AdminCinemaWithHallsOut]:
+    del user
+    cinemas = db.scalars(select(Cinema).order_by(Cinema.name)).all()
+    halls = db.scalars(select(Hall).order_by(Hall.name)).all()
+    halls_by_cinema: dict[uuid.UUID, list[AdminHallOut]] = {}
+    for hall in halls:
+        halls_by_cinema.setdefault(hall.cinema_id, []).append(AdminHallOut.model_validate(hall))
+    return [
+        AdminCinemaWithHallsOut(
+            id=c.id,
+            name=c.name,
+            address=c.address,
+            status=c.status,
+            halls=halls_by_cinema.get(c.id, []),
+        )
+        for c in cinemas
+    ]
 
 
 @router.post("/cinemas", response_model=CinemaOut, status_code=status.HTTP_201_CREATED)
@@ -179,6 +243,19 @@ def update_hall_status(
     return {"id": hall.id, "status": hall.status}
 
 
+@router.get("/halls/{hall_id}/seats", response_model=list[AdminSeatOut])
+def admin_list_hall_seats(hall_id: uuid.UUID, user: AdminUser, db: DbSession) -> list[Seat]:
+    del user
+    hall = db.get(Hall, hall_id)
+    if hall is None:
+        raise HTTPException(status_code=404, detail="Hall not found")
+    return list(
+        db.scalars(
+            select(Seat).where(Seat.hall_id == hall_id).order_by(Seat.row_label, Seat.seat_number)
+        ).all()
+    )
+
+
 @router.put("/halls/{hall_id}/seats", status_code=status.HTTP_201_CREATED)
 def create_seat_layout(
     hall_id: uuid.UUID,
@@ -204,6 +281,49 @@ def create_seat_layout(
         db.rollback()
         raise HTTPException(status_code=409, detail="Seat layout conflicts with an existing seat") from None
     return {"hall_id": hall.id, "created_seats": len(seats)}
+
+
+@router.patch("/seats/{seat_id}", response_model=AdminSeatOut)
+def update_seat(
+    seat_id: uuid.UUID,
+    payload: AdminSeatUpdate,
+    user: AdminUser,
+    db: DbSession,
+) -> Seat:
+    del user
+    seat = db.scalar(select(Seat).where(Seat.id == seat_id).with_for_update())
+    if seat is None:
+        raise HTTPException(status_code=404, detail="Seat not found")
+    updates = payload.model_dump(exclude_unset=True)
+    if not updates:
+        raise HTTPException(status_code=422, detail="At least one seat field must be provided")
+    active_hold = db.scalar(
+        select(SeatHold.id)
+        .where(
+            SeatHold.seat_id == seat.id,
+            SeatHold.released_at.is_(None),
+            SeatHold.expires_at > datetime.now(timezone.utc),
+        )
+        .limit(1)
+    )
+    issued_ticket = db.scalar(
+        select(Ticket.id)
+        .where(
+            Ticket.seat_id == seat.id,
+            Ticket.status.in_(("issued", "checked_in")),
+        )
+        .limit(1)
+    )
+    if active_hold is not None or issued_ticket is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="Cannot modify or deactivate a seat with an active hold or ticket",
+        )
+    for field, value in updates.items():
+        setattr(seat, field, value)
+    db.commit()
+    db.refresh(seat)
+    return seat
 
 
 @router.patch("/seats/{seat_id}/status")
@@ -241,6 +361,181 @@ def update_seat_status(
     seat.status = payload.status
     db.commit()
     return {"id": seat.id, "status": seat.status}
+
+
+def _build_admin_showtime_out(db: Session, showtime: Showtime) -> AdminShowtimeOut:
+    movie = db.get(Movie, showtime.movie_id)
+    hall = db.get(Hall, showtime.hall_id)
+    cinema = db.get(Cinema, hall.cinema_id) if hall else None
+    capacity = (
+        db.scalar(
+            select(func.count(Seat.id)).where(
+                Seat.hall_id == showtime.hall_id, Seat.status == "active"
+            )
+        )
+        or 0
+    )
+    sold = (
+        db.scalar(
+            select(func.count(func.distinct(Ticket.seat_id))).where(
+                Ticket.showtime_id == showtime.id, Ticket.status.in_(("issued", "checked_in"))
+            )
+        )
+        or 0
+    )
+    return AdminShowtimeOut(
+        id=showtime.id,
+        movie_id=showtime.movie_id,
+        movie_title=movie.title if movie else "",
+        cinema_id=cinema.id if cinema else uuid.UUID(int=0),
+        cinema_name=cinema.name if cinema else "",
+        hall_id=showtime.hall_id,
+        hall_name=hall.name if hall else "",
+        start_at=showtime.start_at,
+        end_at=showtime.end_at,
+        base_price=showtime.base_price,
+        language=showtime.language,
+        status=showtime.status,
+        sold_seats=int(sold),
+        capacity=int(capacity),
+    )
+
+
+@router.get("/showtimes", response_model=list[AdminShowtimeOut])
+def admin_list_showtimes(
+    user: AdminUser,
+    db: DbSession,
+    movie_id: uuid.UUID | None = None,
+    cinema_id: uuid.UUID | None = None,
+    hall_id: uuid.UUID | None = None,
+    status_filter: str | None = Query(default=None, alias="status"),
+) -> list[AdminShowtimeOut]:
+    del user
+    seat_counts = (
+        select(Seat.hall_id, func.count(Seat.id).label("capacity"))
+        .where(Seat.status == "active")
+        .group_by(Seat.hall_id)
+        .subquery()
+    )
+    sold_counts = (
+        select(
+            Ticket.showtime_id,
+            func.count(func.distinct(Ticket.seat_id)).label("sold"),
+        )
+        .where(Ticket.status.in_(("issued", "checked_in")))
+        .group_by(Ticket.showtime_id)
+        .subquery()
+    )
+    query = (
+        select(
+            Showtime,
+            Movie,
+            Hall,
+            Cinema,
+            func.coalesce(seat_counts.c.capacity, 0),
+            func.coalesce(sold_counts.c.sold, 0),
+        )
+        .join(Hall, Showtime.hall_id == Hall.id)
+        .join(Cinema, Hall.cinema_id == Cinema.id)
+        .join(Movie, Showtime.movie_id == Movie.id)
+        .outerjoin(seat_counts, seat_counts.c.hall_id == Hall.id)
+        .outerjoin(sold_counts, sold_counts.c.showtime_id == Showtime.id)
+    )
+    if movie_id:
+        query = query.where(Showtime.movie_id == movie_id)
+    if cinema_id:
+        query = query.where(Hall.cinema_id == cinema_id)
+    if hall_id:
+        query = query.where(Showtime.hall_id == hall_id)
+    if status_filter:
+        query = query.where(Showtime.status == status_filter)
+    rows = db.execute(query.order_by(Showtime.start_at.desc()).limit(200)).all()
+    return [
+        AdminShowtimeOut(
+            id=st.id,
+            movie_id=mv.id,
+            movie_title=mv.title,
+            cinema_id=cn.id,
+            cinema_name=cn.name,
+            hall_id=hl.id,
+            hall_name=hl.name,
+            start_at=st.start_at,
+            end_at=st.end_at,
+            base_price=st.base_price,
+            language=st.language,
+            status=st.status,
+            sold_seats=int(sold),
+            capacity=int(cap),
+        )
+        for st, mv, hl, cn, cap, sold in rows
+    ]
+
+
+@router.patch("/showtimes/{showtime_id}", response_model=AdminShowtimeOut)
+def update_showtime(
+    showtime_id: uuid.UUID,
+    payload: AdminShowtimeUpdate,
+    user: AdminUser,
+    db: DbSession,
+) -> AdminShowtimeOut:
+    del user
+    showtime = db.scalar(select(Showtime).where(Showtime.id == showtime_id).with_for_update())
+    if showtime is None:
+        raise HTTPException(status_code=404, detail="Showtime not found")
+    updates = payload.model_dump(exclude_unset=True)
+    if not updates:
+        raise HTTPException(status_code=422, detail="At least one field must be provided")
+
+    has_tickets_or_orders = (
+        db.scalar(select(Ticket.id).where(Ticket.showtime_id == showtime.id).limit(1)) is not None
+        or db.scalar(select(Order.id).where(Order.showtime_id == showtime.id).limit(1)) is not None
+    )
+    if has_tickets_or_orders and any(k in updates for k in ("hall_id", "start_at", "end_at", "movie_id")):
+        raise HTTPException(
+            status_code=409,
+            detail="Cannot change movie, hall, or schedule of a showtime that already has bookings",
+        )
+
+    new_movie_id = updates.get("movie_id", showtime.movie_id)
+    new_hall_id = updates.get("hall_id", showtime.hall_id)
+    new_start = _as_utc(updates.get("start_at", showtime.start_at))
+    new_end = _as_utc(updates.get("end_at", showtime.end_at))
+    new_status = updates.get("status", showtime.status)
+
+    if new_end <= new_start:
+        raise HTTPException(status_code=422, detail="Showtime end must be after start")
+
+    if "movie_id" in updates:
+        mv = db.get(Movie, new_movie_id)
+        if mv is None or mv.status == "inactive":
+            raise HTTPException(status_code=404, detail="Active movie not found")
+    if "hall_id" in updates:
+        hl = db.get(Hall, new_hall_id)
+        if hl is None or hl.status != "active":
+            raise HTTPException(status_code=404, detail="Active hall not found")
+        if db.scalar(select(Seat.id).where(Seat.hall_id == hl.id).limit(1)) is None:
+            raise HTTPException(status_code=409, detail="Create the hall seat layout before scheduling")
+
+    if new_status == "scheduled":
+        overlap = db.scalar(
+            select(Showtime.id)
+            .where(
+                Showtime.id != showtime.id,
+                Showtime.hall_id == new_hall_id,
+                Showtime.status == "scheduled",
+                Showtime.start_at < new_end,
+                Showtime.end_at > new_start,
+            )
+            .limit(1)
+        )
+        if overlap is not None:
+            raise HTTPException(status_code=409, detail="Showtime overlaps an existing screening in this hall")
+
+    for field, value in updates.items():
+        setattr(showtime, field, value)
+    db.commit()
+    db.refresh(showtime)
+    return _build_admin_showtime_out(db, showtime)
 
 
 @router.post("/showtimes", status_code=status.HTTP_201_CREATED)
@@ -323,6 +618,12 @@ async def cancel_showtime(showtime_id: uuid.UUID, user: AdminUser, db: DbSession
     await seat_socket_manager.publish(showtime.id, released_seats)
 
 
+@router.get("/food", response_model=list[AdminFoodOut])
+def admin_list_food(user: AdminUser, db: DbSession) -> list[FoodItem]:
+    del user
+    return list(db.scalars(select(FoodItem).order_by(FoodItem.category, FoodItem.name)).all())
+
+
 @router.post("/food", response_model=FoodOut, status_code=status.HTTP_201_CREATED)
 def create_food(payload: AdminFoodCreate, user: AdminUser, db: DbSession) -> FoodItem:
     del user
@@ -349,6 +650,12 @@ def update_food(
     db.commit()
     db.refresh(food)
     return food
+
+
+@router.get("/vouchers", response_model=list[PublicVoucherOut])
+def admin_list_vouchers(user: AdminUser, db: DbSession) -> list[Voucher]:
+    del user
+    return list(db.scalars(select(Voucher).order_by(Voucher.code)).all())
 
 
 @router.post("/vouchers", status_code=status.HTTP_201_CREATED)
@@ -421,13 +728,24 @@ def update_voucher(
 def list_users(
     user: AdminUser,
     db: DbSession,
+    q: str | None = Query(default=None, max_length=120),
+    role: str | None = Query(default=None),
+    status_filter: str | None = Query(default=None, alias="status"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=50, ge=1, le=100),
 ) -> list[User]:
     del user
+    query = select(User)
+    if q:
+        pattern = f"%{q.strip()}%"
+        query = query.where(or_(User.email.ilike(pattern), User.full_name.ilike(pattern)))
+    if role:
+        query = query.where(User.role == role)
+    if status_filter:
+        query = query.where(User.status == status_filter)
     return list(
         db.scalars(
-            select(User).order_by(User.created_at.desc()).offset((page - 1) * page_size).limit(page_size)
+            query.order_by(User.created_at.desc()).offset((page - 1) * page_size).limit(page_size)
         ).all()
     )
 
@@ -466,13 +784,29 @@ def update_user(
 def list_all_orders(
     user: AdminUser,
     db: DbSession,
+    q: str | None = Query(default=None, max_length=120),
+    order_status: str | None = Query(default=None),
+    payment_status: str | None = Query(default=None),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=50, ge=1, le=100),
 ) -> list[OrderOut]:
     del user
+    query = select(Order).join(User, Order.user_id == User.id)
+    if q:
+        pattern = f"%{q.strip()}%"
+        query = query.where(
+            or_(
+                Order.order_code.ilike(pattern),
+                User.email.ilike(pattern),
+                User.full_name.ilike(pattern),
+            )
+        )
+    if order_status:
+        query = query.where(Order.order_status == order_status)
+    if payment_status:
+        query = query.where(Order.payment_status == payment_status)
     orders = db.scalars(
-        select(Order)
-        .order_by(Order.created_at.desc())
+        query.order_by(Order.created_at.desc())
         .offset((page - 1) * page_size)
         .limit(page_size)
     ).all()
@@ -576,6 +910,87 @@ def dashboard(
         .select_from(filtered_showtimes)
         .outerjoin(seat_capacities, seat_capacities.c.hall_id == filtered_showtimes.c.hall_id)
     ) or 0
+
+    top_movie_rows = db.execute(
+        select(
+            Movie.id,
+            Movie.title,
+            func.coalesce(func.sum(Order.total), Decimal("0")).label("rev"),
+        )
+        .join(Showtime, Order.showtime_id == Showtime.id)
+        .join(Hall, Showtime.hall_id == Hall.id)
+        .join(Movie, Showtime.movie_id == Movie.id)
+        .where(*order_filters)
+        .group_by(Movie.id, Movie.title)
+        .order_by(func.sum(Order.total).desc())
+        .limit(5)
+    ).all()
+    top_movie_ids = [row[0] for row in top_movie_rows]
+    movie_ticket_counts: dict[uuid.UUID, int] = {}
+    if top_movie_ids:
+        ticket_count_rows = db.execute(
+            select(Showtime.movie_id, func.count(Ticket.id))
+            .join(Showtime, Ticket.showtime_id == Showtime.id)
+            .join(filtered_showtimes, filtered_showtimes.c.id == Showtime.id)
+            .where(
+                Showtime.movie_id.in_(top_movie_ids),
+                Ticket.status.in_(("issued", "checked_in")),
+            )
+            .group_by(Showtime.movie_id)
+        ).all()
+        movie_ticket_counts = {mid: int(cnt) for mid, cnt in ticket_count_rows}
+
+    top_movies = [
+        TopMoviePoint(
+            movie_id=mid,
+            movie_title=mtitle,
+            revenue=rev,
+            tickets_sold=movie_ticket_counts.get(mid, 0),
+        )
+        for mid, mtitle, rev in top_movie_rows
+    ]
+
+    showtime_sold_sq = (
+        select(Ticket.showtime_id, func.count(Ticket.id).label("sold"))
+        .where(Ticket.status.in_(("issued", "checked_in")))
+        .group_by(Ticket.showtime_id)
+        .subquery()
+    )
+    occ_rows = db.execute(
+        select(
+            Showtime.id,
+            Movie.title,
+            Cinema.name,
+            Hall.name,
+            Showtime.start_at,
+            func.coalesce(showtime_sold_sq.c.sold, 0),
+            func.coalesce(seat_capacities.c.capacity, 0),
+        )
+        .join(Hall, Showtime.hall_id == Hall.id)
+        .join(Cinema, Hall.cinema_id == Cinema.id)
+        .join(Movie, Showtime.movie_id == Movie.id)
+        .outerjoin(showtime_sold_sq, showtime_sold_sq.c.showtime_id == Showtime.id)
+        .outerjoin(seat_capacities, seat_capacities.c.hall_id == Hall.id)
+        .where(*showtime_filters)
+        .order_by(Showtime.start_at.desc())
+        .limit(15)
+    ).all()
+    showtime_occupancy = [
+        ShowtimeOccupancyPoint(
+            showtime_id=sid,
+            movie_title=mtitle,
+            cinema_name=cname,
+            hall_name=hname,
+            start_at=s_at,
+            tickets_sold=int(sold_cnt),
+            capacity=int(cap_cnt),
+            occupancy_rate=(
+                (Decimal(sold_cnt) * 100 / Decimal(cap_cnt)) if cap_cnt else Decimal("0")
+            ),
+        )
+        for sid, mtitle, cname, hname, s_at, sold_cnt, cap_cnt in occ_rows
+    ]
+
     return DashboardOut(
         revenue=totals[0],
         tickets_sold=tickets_sold,
@@ -585,4 +1000,6 @@ def dashboard(
             {"date": str(day), "revenue": revenue, "paid_orders": order_count}
             for day, revenue, order_count in daily_revenue
         ],
+        top_movies=top_movies,
+        showtime_occupancy=showtime_occupancy,
     )

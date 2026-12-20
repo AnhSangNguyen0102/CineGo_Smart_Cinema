@@ -24,6 +24,7 @@ export interface OrderItemResponse {
   id: string;
   item_type: string;
   ref_id: string;
+  item_name?: string | null;
   quantity: number;
   unit_price: number;
   amount: number;
@@ -33,6 +34,10 @@ export interface OrderResponse {
   id: string;
   order_code: string;
   showtime_id: string;
+  movie_title?: string | null;
+  cinema_name?: string | null;
+  hall_name?: string | null;
+  showtime_start_at?: string | null;
   subtotal: number;
   discount: number;
   total: number;
@@ -41,7 +46,10 @@ export interface OrderResponse {
   created_at: string;
   items: OrderItemResponse[];
   seat_ids: string[];
+  seat_labels?: string[];
   ticket_codes?: string[];
+  user_email?: string | null;
+  user_full_name?: string | null;
 }
 
 export interface PaymentPayload {
@@ -140,6 +148,14 @@ export async function previewVoucher(code: string, subtotal: number): Promise<Vo
 export async function getOrder(orderId: string): Promise<OrderResponse> {
   const { data } = await apiClient.get<OrderResponse>(`/orders/${orderId}`);
   return normalizeOrder(data);
+}
+
+/**
+ * List current customer's booking orders.
+ * Endpoint: GET /api/v1/orders
+ */
+export async function listMyOrders(page = 1, pageSize = 50): Promise<OrderResponse[]> {
+  return listOrders(page, pageSize);
 }
 
 /**
