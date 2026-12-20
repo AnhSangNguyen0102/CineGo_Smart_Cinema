@@ -38,16 +38,13 @@ apiClient.interceptors.response.use(
   (response) => response,
   (error: AxiosError<{ detail?: string | Array<{ loc: string[]; msg: string; type: string }> }>) => {
     if (error.response?.status === 401) {
-      localStorage.removeItem('cinego_token');
+      // The token expired or was revoked on the server. Clear the session and flag it as expired,
+      // so ProtectedRoute sends the user to /login with an explanation instead of silently.
       localStorage.removeItem('access_token');
       try {
-        useAuthStore.getState().logout();
+        useAuthStore.getState().expireSession();
       } catch {
-        // Safe fallback if called before store init
-      }
-      // If unauthorized, redirect to /login only if not already on login page
-      if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
-        // Optional redirect: window.location.href = '/login';
+        localStorage.removeItem('cinego_token');
       }
     }
 

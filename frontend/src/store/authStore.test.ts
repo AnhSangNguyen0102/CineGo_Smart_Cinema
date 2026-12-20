@@ -93,4 +93,31 @@ describe('authStore', () => {
     expect(state.user?.full_name).toBe('Jane Doe');
     expect(state.isAuthenticated).toBe(true);
   });
+
+  it('expireSession clears the session and flags it as expired', () => {
+    useAuthStore.getState().login(mockTokenResponse);
+    useAuthStore.getState().expireSession();
+
+    const state = useAuthStore.getState();
+    expect(state.isAuthenticated).toBe(false);
+    expect(state.access_token).toBeNull();
+    expect(state.user).toBeNull();
+    expect(state.sessionExpired).toBe(true);
+  });
+
+  it('expireSession without a session does not flag an expiry', () => {
+    useAuthStore.getState().expireSession();
+    expect(useAuthStore.getState().sessionExpired).toBe(false);
+  });
+
+  it('login and manual logout clear the expired flag', () => {
+    useAuthStore.getState().login(mockTokenResponse);
+    useAuthStore.getState().expireSession();
+    useAuthStore.getState().login(mockTokenResponse);
+    expect(useAuthStore.getState().sessionExpired).toBe(false);
+
+    useAuthStore.getState().expireSession();
+    useAuthStore.getState().logout();
+    expect(useAuthStore.getState().sessionExpired).toBe(false);
+  });
 });
