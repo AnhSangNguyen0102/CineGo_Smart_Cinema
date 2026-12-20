@@ -30,11 +30,11 @@ export const ForgotPasswordPage: React.FC = () => {
 
     const cleanEmail = email.trim();
     if (!cleanEmail) {
-      setFieldError('Email address is required.');
+      setFieldError('Vui lòng nhập email.');
       return;
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      setFieldError('Please enter a valid email address.');
+      setFieldError('Vui lòng nhập địa chỉ email hợp lệ.');
       return;
     }
     setFieldError(null);
@@ -44,14 +44,14 @@ export const ForgotPasswordPage: React.FC = () => {
       const res = await requestPasswordReset(cleanEmail);
       setSubmittedMessage(
         res.message ||
-          'If an account exists for that email address, password reset instructions have been issued.'
+          'Nếu email này đã được đăng ký, hướng dẫn đặt lại mật khẩu đã được gửi.'
       );
       setDemoToken(res.demo_token || null);
     } catch (err: any) {
       setServerError(
         err?.response?.data?.detail ||
           err?.message ||
-          'Unable to process your request right now. Please try again.'
+          'Không thể xử lý yêu cầu lúc này. Vui lòng thử lại.'
       );
     } finally {
       setIsLoading(false);
@@ -86,10 +86,10 @@ export const ForgotPasswordPage: React.FC = () => {
               <KeyRound className="h-6 w-6" />
             </div>
             <h1 className="text-2xl font-extrabold tracking-tight text-white">
-              Forgot Password
+              Quên mật khẩu
             </h1>
             <p className="mt-2 text-sm text-cinema-muted">
-              Enter your registered email address and we&apos;ll send you a one-time link to reset your password.
+              Nhập địa chỉ email đã đăng ký để nhận liên kết đặt lại mật khẩu một lần.
             </p>
           </div>
 
@@ -111,7 +111,7 @@ export const ForgotPasswordPage: React.FC = () => {
               >
                 <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-400 mt-0.5" />
                 <div>
-                  <p className="font-semibold text-white">Check your inbox</p>
+                  <p className="font-semibold text-white">Kiểm tra hộp thư của bạn</p>
                   <p className="mt-1 text-emerald-100/90">{submittedMessage}</p>
                 </div>
               </div>
@@ -120,7 +120,7 @@ export const ForgotPasswordPage: React.FC = () => {
                 <div className="rounded-xl border border-accent-gold/40 bg-accent-gold/10 p-4 text-xs text-amber-100 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-bold uppercase tracking-wider text-accent-gold">
-                      Dev / Demo Reset Token
+                      Mã đặt lại (Dev / Demo)
                     </span>
                     <button
                       type="button"
@@ -128,7 +128,7 @@ export const ForgotPasswordPage: React.FC = () => {
                       className="inline-flex items-center gap-1 rounded-md border border-accent-gold/30 bg-black/25 px-2 py-1 text-[11px] font-semibold text-amber-100 hover:bg-black/40 transition-colors"
                     >
                       {copiedToken ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                      {copiedToken ? 'Copied' : 'Copy'}
+                      {copiedToken ? 'Đã sao chép' : 'Sao chép'}
                     </button>
                   </div>
                   <p className="font-mono break-all rounded-lg bg-black/30 px-2.5 py-2 text-[11px] text-white">
@@ -138,7 +138,7 @@ export const ForgotPasswordPage: React.FC = () => {
                     to={`/reset-password?token=${encodeURIComponent(demoToken)}`}
                     className="inline-flex w-full items-center justify-center rounded-btn bg-accent-gold px-4 py-2 text-xs font-bold text-slate-950 hover:brightness-105 transition"
                   >
-                    Continue to Reset Password
+                    Tiếp tục đặt lại mật khẩu
                   </Link>
                 </div>
               )}
@@ -149,7 +149,7 @@ export const ForgotPasswordPage: React.FC = () => {
                   className="inline-flex items-center gap-1.5 font-semibold text-white hover:text-brand transition-colors"
                 >
                   <ArrowLeft className="h-4 w-4" />
-                  Back to Sign In
+                  Quay lại đăng nhập
                 </Link>
               </div>
             </div>
@@ -157,7 +157,7 @@ export const ForgotPasswordPage: React.FC = () => {
             <form onSubmit={handleSubmit} noValidate className="space-y-5">
               <div>
                 <label htmlFor="forgot-email" className="block text-sm font-semibold text-cinema-text mb-2">
-                  Email Address
+                  Địa chỉ email
                 </label>
                 <div className="relative">
                   <Mail className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-cinema-subtle" />
@@ -189,17 +189,17 @@ export const ForgotPasswordPage: React.FC = () => {
                 {isLoading ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
-                    Sending Reset Link...
+                    Đang gửi yêu cầu...
                   </>
                 ) : (
-                  'Send Reset Link'
+                  'Gửi liên kết đặt lại'
                 )}
               </button>
 
               <div className="pt-1 text-center text-sm text-cinema-muted">
-                Remembered your password?{' '}
+                Đã nhớ mật khẩu?{' '}
                 <Link to="/login" className="font-semibold text-white hover:text-brand transition-colors">
-                  Back to Sign In
+                  Quay lại đăng nhập
                 </Link>
               </div>
             </form>

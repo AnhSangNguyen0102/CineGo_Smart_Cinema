@@ -112,75 +112,80 @@ export async function getMovies(params: FetchMoviesParams = {}): Promise<FetchMo
     return filterMockMovies(params);
   }
 
-  try {
-    const queryParams: Record<string, string | number> = {
-      page: params.page || 1,
-      page_size: params.pageSize || 20,
-    };
+  const queryParams: Record<string, string | number> = {
+    page: params.page || 1,
+    page_size: params.pageSize || 20,
+  };
 
-    if (params.q?.trim()) {
-      queryParams.q = params.q.trim();
-    }
-    if (params.genre?.trim() && params.genre !== 'All') {
-      queryParams.genre = params.genre.trim();
-    }
-    if (params.language?.trim() && params.language !== 'All') {
-      queryParams.language = params.language.trim();
-    }
-    if (params.status) {
-      queryParams.status = params.status;
-    }
-    if (params.sort) {
-      queryParams.sort = params.sort;
-    }
-
-    const { data } = await apiClient.get<MoviePageResponse>('/movies', {
-      params: queryParams,
-    });
-
-    // If server returned 0 items but mock is allowed as fallback
-    if ((!data.items || data.items.length === 0) && isMock) {
-      return filterMockMovies(params);
-    }
-
-    return {
-      items: (data.items || []).map(mapMovieOutToMovie),
-      total: data.total || 0,
-      page: data.page || 1,
-      pageSize: data.page_size || 20,
-    };
-  } catch (error) {
-    // Fallback to mock data if backend is offline or not yet connected
-    console.warn('API error, falling back to mock dataset:', error);
-    return filterMockMovies(params);
+  if (params.q?.trim()) {
+    queryParams.q = params.q.trim();
   }
+  if (params.genre?.trim() && params.genre !== 'All') {
+    queryParams.genre = params.genre.trim();
+  }
+  if (params.language?.trim() && params.language !== 'All') {
+    queryParams.language = params.language.trim();
+  }
+  if (params.status) {
+    queryParams.status = params.status;
+  }
+  if (params.sort) {
+    queryParams.sort = params.sort;
+  }
+
+  const { data } = await apiClient.get<MoviePageResponse>('/movies', {
+    params: queryParams,
+  });
+
+  return {
+    items: (data.items || []).map(mapMovieOutToMovie),
+    total: data.total || 0,
+    page: data.page || 1,
+    pageSize: data.page_size || 20,
+  };
 }
 
 /** Error message of a missing movie, matching the API's 404 detail. */
 export const MOVIE_NOT_FOUND = 'Movie not found';
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function createMovieNotFoundError(): Error & { status: number } {
+  const err = new Error(MOVIE_NOT_FOUND) as Error & { status: number };
+  err.status = 404;
+  return err;
+}
 
 /**
  * Fetch a single movie by ID.
  */
 export async function getMovieById(id: string): Promise<Movie> {
   const isMock = import.meta.env.VITE_USE_MOCK === 'true';
-  let apiError: unknown;
 
-  if (!isMock) {
-    try {
-      const { data } = await apiClient.get<MovieOut>(`/movies/${id}`);
-      return mapMovieOutToMovie(data);
-    } catch (error) {
-      console.warn(`Failed to fetch movie ${id} from API, checking mock data...`);
-      apiError = error;
+  if (isMock) {
+    const mock = MOCK_MOVIES.find((m) => m.id === id);
+    if (mock) {
+      return mapMovieOutToMovie(mock);
     }
+    throw createMovieNotFoundError();
   }
 
-  const mock = MOCK_MOVIES.find((m) => m.id === id);
-  if (mock) {
-    return mapMovieOutToMovie(mock);
+  const cleanId = id.trim();
+  if (!UUID_PATTERN.test(cleanId)) {
+    throw createMovieNotFoundError();
   }
-  throw apiError ?? new Error(MOVIE_NOT_FOUND);
+
+  try {
+    const { data } = await apiClient.get<MovieOut>(`/movies/${cleanId}`);
+    return mapMovieOutToMovie(data);
+  } catch (error: any) {
+    const status = error?.status ?? error?.response?.status;
+    if (status === 404 || status === 422) {
+      throw createMovieNotFoundError();
+    }
+    throw error;
+  }
 }
 
 /**

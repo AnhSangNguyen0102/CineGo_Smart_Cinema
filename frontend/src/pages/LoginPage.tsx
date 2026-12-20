@@ -93,7 +93,7 @@ export const LoginPage: React.FC = () => {
       storeLogin(response);
       navigate(explicitRedirect || getDefaultRouteForRole(response.user.role), { replace: true });
     } catch (err: any) {
-      const message: string = err?.message || 'Login failed. Please try again.';
+      const message: string = err?.message || 'Đăng nhập thất bại. Vui lòng thử lại.';
 
       // Map backend error messages to friendly UI messages
       if (message.includes('Invalid email or password')) {
@@ -158,7 +158,7 @@ export const LoginPage: React.FC = () => {
           {/* Password Reset Success Notice */}
           {searchParams.get('reset') === '1' && (
             <div className="mb-5 p-3.5 rounded-btn bg-green-500/10 border border-green-500/30 text-green-300 text-xs sm:text-sm">
-              Password updated successfully! Please sign in with your new password.
+              Đặt lại mật khẩu thành công! Vui lòng đăng nhập bằng mật khẩu mới.
             </div>
           )}
 
@@ -259,7 +259,7 @@ export const LoginPage: React.FC = () => {
                   to="/forgot-password"
                   className="text-xs font-medium text-cinema-muted hover:text-white underline underline-offset-2 transition-colors"
                 >
-                  Forgot password?
+                  Quên mật khẩu?
                 </Link>
               </div>
             </div>

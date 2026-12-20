@@ -31,12 +31,12 @@ describe('ForgotPasswordPage', () => {
       </MemoryRouter>
     );
 
-    const submitBtn = screen.getByRole('button', { name: /Send Reset Link/i });
+    const submitBtn = screen.getByRole('button', { name: /Gửi liên kết đặt lại/i });
     fireEvent.click(submitBtn);
-    expect(screen.getByText('Email address is required.')).not.toBeNull();
+    expect(screen.getByText('Vui lòng nhập email.')).not.toBeNull();
     expect(spy).not.toHaveBeenCalled();
 
-    const input = screen.getByLabelText('Email Address');
+    const input = screen.getByLabelText('Địa chỉ email');
     fireEvent.change(input, { target: { value: 'member@cinego.vn' } });
     fireEvent.click(submitBtn);
 
@@ -46,7 +46,7 @@ describe('ForgotPasswordPage', () => {
 
     expect(await screen.findByText('Reset instructions sent.')).not.toBeNull();
     expect(screen.getByText('demo-reset-token-123456')).not.toBeNull();
-    const continueLink = screen.getByRole('link', { name: /Continue to Reset Password/i });
+    const continueLink = screen.getByRole('link', { name: /Tiếp tục đặt lại mật khẩu/i });
     expect(continueLink.getAttribute('href')).toContain('demo-reset-token-123456');
   });
 });
