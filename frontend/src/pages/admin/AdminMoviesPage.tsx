@@ -9,6 +9,7 @@ import {
   updateAdminMovie,
   deactivateAdminMovie,
 } from '../../api/admin';
+import { extractApiErrorMessage } from '../../api/client';
 import { MovieOut, MovieStatus } from '../../types/movie';
 
 const STATUS_BADGE: Record<MovieStatus, { label: string; cls: string }> = {
@@ -108,8 +109,8 @@ export const AdminMoviesPage: React.FC = () => {
       setEditingMovie(null);
       setFormError(null);
     },
-    onError: (err: any) => {
-      setFormError(err?.response?.data?.detail || err?.message || 'Không thể lưu thông tin phim.');
+    onError: (err: unknown) => {
+      setFormError(extractApiErrorMessage(err, 'Không thể lưu thông tin phim.'));
     },
   });
 

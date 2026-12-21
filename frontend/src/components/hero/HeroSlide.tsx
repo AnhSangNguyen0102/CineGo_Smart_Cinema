@@ -104,7 +104,6 @@ export const HeroSlide: React.FC<HeroSlideProps> = ({
               src={backdropSrc}
               alt=""
               loading={isFirstSlide ? 'eager' : 'lazy'}
-              fetchPriority={isFirstSlide ? 'high' : 'auto'}
               onError={skipBackdrop}
               onLoad={(e) => {
                 if (e.currentTarget.naturalWidth < MIN_BACKDROP_WIDTH) skipBackdrop();

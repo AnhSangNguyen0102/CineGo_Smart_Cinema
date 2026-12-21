@@ -28,6 +28,7 @@ import {
   AdminHall,
   AdminSeat,
 } from '../../api/admin';
+import { extractApiErrorMessage } from '../../api/client';
 import { formatCurrencyVND } from '../../utils/formatters';
 
 const SEAT_TYPE_BADGE: Record<AdminSeat['seat_type'], string> = {
@@ -193,7 +194,7 @@ export const AdminCinemasPage: React.FC = () => {
       setCinemaModal(false);
       setActionError(null);
     },
-    onError: (err: any) => setActionError(err?.response?.data?.detail || err?.message || 'Lỗi lưu rạp.'),
+    onError: (err: unknown) => setActionError(extractApiErrorMessage(err, 'Lỗi lưu rạp.')),
   });
 
   const hallMutation = useMutation({
@@ -238,7 +239,7 @@ export const AdminCinemasPage: React.FC = () => {
       setSelectedSeat(null);
       setActionError(null);
     },
-    onError: (err: any) => setActionError(err?.response?.data?.detail || err?.message || 'Lỗi lưu phòng.'),
+    onError: (err: unknown) => setActionError(extractApiErrorMessage(err, 'Lỗi lưu phòng.')),
   });
 
   const hallStatusMutation = useMutation({
@@ -248,8 +249,8 @@ export const AdminCinemasPage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ['admin-cinemas'] });
       setActionError(null);
     },
-    onError: (err: any) =>
-      setActionError(err?.response?.data?.detail || 'Không thể đổi trạng thái phòng chiếu.'),
+    onError: (err: unknown) =>
+      setActionError(extractApiErrorMessage(err, 'Không thể đổi trạng thái phòng chiếu.')),
   });
 
   const bulkSeatMutation = useMutation({
@@ -272,8 +273,8 @@ export const AdminCinemasPage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ['admin-hall-seats', activeHall?.id] });
       setActionError(null);
     },
-    onError: (err: any) =>
-      setActionError(err?.response?.data?.detail || 'Không thể khởi tạo sơ đồ ghế.'),
+    onError: (err: unknown) =>
+      setActionError(extractApiErrorMessage(err, 'Không thể khởi tạo sơ đồ ghế.')),
   });
 
   const layoutMutation = useMutation({
@@ -299,8 +300,8 @@ export const AdminCinemasPage: React.FC = () => {
       setSelectedSeat(null);
       setActionError(null);
     },
-    onError: (err: any) =>
-      setActionError(err?.response?.data?.detail || 'Không thể cập nhật sơ đồ ghế.'),
+    onError: (err: unknown) =>
+      setActionError(extractApiErrorMessage(err, 'Không thể cập nhật sơ đồ ghế.')),
   });
 
   const seatUpdateMutation = useMutation({
@@ -317,8 +318,8 @@ export const AdminCinemasPage: React.FC = () => {
       if (updated) setSelectedSeat(updated);
       setActionError(null);
     },
-    onError: (err: any) =>
-      setActionError(err?.response?.data?.detail || 'Không thể cập nhật ghế đang có vé/giữ chỗ.'),
+    onError: (err: unknown) =>
+      setActionError(extractApiErrorMessage(err, 'Không thể cập nhật ghế đang có vé/giữ chỗ.')),
   });
 
   const openSeatInspector = (seat: AdminSeat) => {
