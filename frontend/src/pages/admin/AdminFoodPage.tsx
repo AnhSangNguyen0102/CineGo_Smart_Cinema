@@ -20,7 +20,8 @@ import {
   AdminFoodItem,
 } from '../../api/admin';
 import { PublicVoucher } from '../../api/catalog';
-import { formatCurrencyVND, formatVietnamDateTime } from '../../utils/formatters';
+import { extractApiErrorMessage } from '../../api/client';
+import { formatCurrencyVND, formatToDatetimeLocal, formatVietnamDateTime } from '../../utils/formatters';
 
 export const AdminFoodPage: React.FC = () => {
   const queryClient = useQueryClient();
@@ -65,11 +66,24 @@ export const AdminFoodPage: React.FC = () => {
       if (!foodName.trim() || !foodCategory.trim()) {
         throw new Error('Tên món và danh mục không được để trống.');
       }
+      const parsedPrice = Number(foodPrice);
+      const parsedStock = Number(foodStock);
+      if (foodPrice.trim() === '' || Number.isNaN(parsedPrice) || parsedPrice < 0) {
+        throw new Error('Giá bán phải là số lớn hơn hoặc bằng 0.');
+      }
+      if (
+        foodStock.trim() === '' ||
+        Number.isNaN(parsedStock) ||
+        !Number.isInteger(parsedStock) ||
+        parsedStock < 0
+      ) {
+        throw new Error('Tồn kho phải là số nguyên lớn hơn hoặc bằng 0.');
+      }
       const payload = {
         name: foodName.trim(),
         category: foodCategory.trim(),
-        price: Number(foodPrice) || 0,
-        stock: Number(foodStock) || 0,
+        price: parsedPrice,
+        stock: parsedStock,
         image_url: foodImage.trim() || null,
         status: foodStatus,
       };
@@ -81,30 +95,57 @@ export const AdminFoodPage: React.FC = () => {
       setFoodModal(false);
       setFormError(null);
     },
-    onError: (err: any) => setFormError(err?.response?.data?.detail || err?.message || 'Lỗi lưu món.'),
+    onError: (err: unknown) => setFormError(extractApiErrorMessage(err, 'Lỗi lưu món.')),
   });
 
   const voucherMutation = useMutation({
     mutationFn: async () => {
+      const parsedValue = Number(vValue);
+      const parsedMinOrder = vMinOrder.trim() === '' ? 0 : Number(vMinOrder);
+      const parsedMaxDiscount = vMaxDiscount.trim() === '' ? 0 : Number(vMaxDiscount);
+      const parsedUsageLimit = vUsageLimit.trim() === '' ? null : Number(vUsageLimit);
+
+      if (vValue.trim() === '' || Number.isNaN(parsedValue) || parsedValue <= 0) {
+        throw new Error('Giá trị giảm phải lớn hơn 0.');
+      }
+      const effectiveType = editingVoucher ? editingVoucher.voucher_type : vType;
+      if (effectiveType === 'percent' && parsedValue > 100) {
+        throw new Error('Giá trị giảm theo phần trăm không được vượt quá 100%.');
+      }
+      if (Number.isNaN(parsedMinOrder) || parsedMinOrder < 0) {
+        throw new Error('Đơn tối thiểu không được nhỏ hơn 0.');
+      }
+      if (Number.isNaN(parsedMaxDiscount) || parsedMaxDiscount < 0) {
+        throw new Error('Giảm tối đa không được nhỏ hơn 0.');
+      }
+      if (
+        parsedUsageLimit !== null &&
+        (Number.isNaN(parsedUsageLimit) || !Number.isInteger(parsedUsageLimit) || parsedUsageLimit < 0)
+      ) {
+        throw new Error('Giới hạn lượt phải là số nguyên lớn hơn hoặc bằng 0.');
+      }
+
       const endsIso = vEndsLocal ? new Date(vEndsLocal).toISOString() : null;
       if (editingVoucher) {
         return updateAdminVoucher(editingVoucher.id, {
-          value: Number(vValue) || 1,
-          min_order: Number(vMinOrder) || 0,
-          max_discount: Number(vMaxDiscount) || 0,
-          usage_limit: vUsageLimit.trim() ? Number(vUsageLimit) : null,
+          value: parsedValue,
+          min_order: parsedMinOrder,
+          max_discount: parsedMaxDiscount,
+          usage_limit: parsedUsageLimit,
           ends_at: endsIso,
           status: vStatus,
         });
       }
-      if (!vCode.trim()) throw new Error('Mã voucher không được để trống.');
+      const trimmedCode = vCode.trim().toUpperCase();
+      if (!trimmedCode) throw new Error('Mã voucher không được để trống.');
+      if (trimmedCode.length < 3) throw new Error('Mã voucher phải có ít nhất 3 ký tự.');
       return createAdminVoucher({
-        code: vCode.trim().toUpperCase(),
+        code: trimmedCode,
         voucher_type: vType,
-        value: Number(vValue) || 1,
-        min_order: Number(vMinOrder) || 0,
-        max_discount: Number(vMaxDiscount) || 0,
-        usage_limit: vUsageLimit.trim() ? Number(vUsageLimit) : null,
+        value: parsedValue,
+        min_order: parsedMinOrder,
+        max_discount: parsedMaxDiscount,
+        usage_limit: parsedUsageLimit,
         ends_at: endsIso,
         status: vStatus,
       });
@@ -114,8 +155,8 @@ export const AdminFoodPage: React.FC = () => {
       setVoucherModal(false);
       setFormError(null);
     },
-    onError: (err: any) =>
-      setFormError(err?.response?.data?.detail || err?.message || 'Lỗi lưu mã giảm giá.'),
+    onError: (err: unknown) =>
+      setFormError(extractApiErrorMessage(err, 'Lỗi lưu mã giảm giá.')),
   });
 
   const openNewFood = () => {
@@ -164,7 +205,7 @@ export const AdminFoodPage: React.FC = () => {
     setVMinOrder(String(v.min_order));
     setVMaxDiscount(String(v.max_discount));
     setVUsageLimit(v.usage_limit != null ? String(v.usage_limit) : '');
-    setVEndsLocal('');
+    setVEndsLocal(formatToDatetimeLocal(v.ends_at));
     setVStatus(v.status === 'inactive' ? 'inactive' : 'active');
     setFormError(null);
     setVoucherModal(true);

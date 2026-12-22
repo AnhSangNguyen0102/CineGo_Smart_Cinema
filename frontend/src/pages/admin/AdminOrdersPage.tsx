@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Search, ReceiptText, Eye, XCircle, Loader2, AlertCircle, RefreshCw, ChevronLeft, ChevronRight } from 'lucide-react';
 import AdminLayout from '../../components/admin/AdminLayout';
 import AdminModal from '../../components/admin/AdminModal';
+import { extractApiErrorMessage } from '../../api/client';
 import { AdminOrderResponse, listAdminOrders, cancelAdminOrder } from '../../api/admin';
 import { formatCurrencyVND, formatVietnamDateTime } from '../../utils/formatters';
 
@@ -45,8 +46,8 @@ export const AdminOrdersPage: React.FC = () => {
       setConfirmCancel(null);
       setActionError(null);
     },
-    onError: (err: any) =>
-      setActionError(err?.response?.data?.detail || 'Không thể hủy đơn hàng này.'),
+    onError: (err: unknown) =>
+      setActionError(extractApiErrorMessage(err, 'Không thể hủy đơn hàng này.')),
   });
 
   return (
@@ -117,9 +118,7 @@ export const AdminOrdersPage: React.FC = () => {
             <AlertCircle className="mx-auto h-9 w-9 text-red-400" />
             <p className="text-sm font-bold text-red-200">Không thể tải danh sách đơn hàng.</p>
             <p className="text-xs text-red-300/90 max-w-lg mx-auto">
-              {(error as any)?.response?.data?.detail ||
-                (error as any)?.message ||
-                'Đã xảy ra lỗi khi kết nối máy chủ. Vui lòng thử lại.'}
+              {extractApiErrorMessage(error, 'Đã xảy ra lỗi khi kết nối máy chủ. Vui lòng thử lại.')}
             </p>
             <button
               type="button"

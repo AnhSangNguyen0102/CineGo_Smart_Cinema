@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Search, Users, ShieldCheck, Loader2, AlertCircle } from 'lucide-react';
 import AdminLayout from '../../components/admin/AdminLayout';
 import AdminModal from '../../components/admin/AdminModal';
+import { extractApiErrorMessage } from '../../api/client';
 import { listAdminUsers, updateAdminUser } from '../../api/admin';
 import { UserPublic } from '../../types/auth';
 import { useAuthStore } from '../../store/authStore';
@@ -51,8 +52,8 @@ export const AdminUsersPage: React.FC = () => {
       setEditingUser(null);
       setFormError(null);
     },
-    onError: (err: any) =>
-      setFormError(err?.response?.data?.detail || err?.message || 'Không thể cập nhật người dùng.'),
+    onError: (err: unknown) =>
+      setFormError(extractApiErrorMessage(err, 'Không thể cập nhật người dùng.')),
   });
 
   const openEditUser = (u: UserPublic) => {

@@ -13,6 +13,7 @@ import {
   cancelAdminShowtime,
   AdminShowtime,
 } from '../../api/admin';
+import { extractApiErrorMessage } from '../../api/client';
 import { formatCurrencyVND, formatVietnamDateTime } from '../../utils/formatters';
 
 const HOURS = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'));
@@ -212,8 +213,8 @@ export const AdminShowtimesPage: React.FC = () => {
       setModalOpen(false);
       setFormError(null);
     },
-    onError: (err: any) =>
-      setFormError(err?.response?.data?.detail || err?.message || 'Không thể lưu suất chiếu.'),
+    onError: (err: unknown) =>
+      setFormError(extractApiErrorMessage(err, 'Không thể lưu suất chiếu.')),
   });
 
   const cancelMutation = useMutation({
