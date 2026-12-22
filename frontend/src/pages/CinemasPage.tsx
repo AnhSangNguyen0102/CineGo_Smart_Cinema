@@ -217,7 +217,8 @@ export const CinemasPage: React.FC = () => {
           </div>
         ) : isError ? (
           <ErrorState
-            message="Không thể tải danh sách rạp và lịch chiếu. Vui lòng thử lại."
+            title="Không tải được danh sách rạp và lịch chiếu"
+            message="Đã có lỗi khi kết nối máy chủ. Vui lòng thử lại."
             onRetry={() => {
               void refetchCinemas();
               void refetchShowtimes();
