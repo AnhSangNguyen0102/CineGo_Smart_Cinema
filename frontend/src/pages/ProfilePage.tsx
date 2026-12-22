@@ -53,6 +53,26 @@ const PAYMENT_STATUS_BADGE: Record<string, string> = {
   refunded: 'Đã hoàn tiền',
 };
 
+const PHONE_PATTERN = /^\+?[\d\s\-().]{8,20}$/;
+
+function isValidOptionalPhone(raw: string): boolean {
+  const cleaned = raw.trim();
+  if (!cleaned) return true;
+  const digits = cleaned.replace(/\D/g, '');
+  return PHONE_PATTERN.test(cleaned) && digits.length >= 8 && digits.length <= 15;
+}
+
+function extractProfileErrorMessage(err: unknown, fallback: string): string {
+  const message = extractApiErrorMessage(err, fallback);
+  if (message.includes('Current password is incorrect')) {
+    return 'Mật khẩu hiện tại không đúng.';
+  }
+  if (message.includes('Invalid phone number format')) {
+    return 'Số điện thoại không hợp lệ. Vui lòng nhập 8–15 chữ số (có thể bắt đầu bằng +).';
+  }
+  return message;
+}
+
 export const ProfilePage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -138,8 +158,9 @@ export const ProfilePage: React.FC = () => {
       setFormError('Họ và tên không được để trống.');
       return;
     }
-    if (phone.trim().length > 32) {
-      setFormError('Số điện thoại tối đa 32 ký tự.');
+
+    if (!isValidOptionalPhone(phone)) {
+      setFormError('Số điện thoại không hợp lệ. Vui lòng nhập 8–15 chữ số (có thể bắt đầu bằng +).');
       return;
     }
 
@@ -147,10 +168,6 @@ export const ProfilePage: React.FC = () => {
     if (changingPassword) {
       if (!currentPassword) {
         setFormError('Vui lòng nhập mật khẩu hiện tại để đổi mật khẩu.');
-        return;
-      }
-      if (currentPassword.length < 8) {
-        setFormError('Mật khẩu hiện tại phải có ít nhất 8 ký tự.');
         return;
       }
       if (newPassword.length < 8) {
@@ -210,7 +227,7 @@ export const ProfilePage: React.FC = () => {
 
       if (changingPassword) {
         clearCustomerQueryCache(queryClient);
-        logout();
+        logout({ passwordChanged: true });
         if (mountedRef.current) {
           navigate('/login?reset=1', { replace: true });
         }
@@ -229,7 +246,7 @@ export const ProfilePage: React.FC = () => {
       }
       if (mountedRef.current && saveRequestIdRef.current === requestId) {
         setFormError(
-          extractApiErrorMessage(err, 'Không thể cập nhật hồ sơ. Vui lòng kiểm tra lại.')
+          extractProfileErrorMessage(err, 'Không thể cập nhật hồ sơ. Vui lòng kiểm tra lại.')
         );
       }
     } finally {
@@ -250,7 +267,7 @@ export const ProfilePage: React.FC = () => {
       }
     } catch (err: any) {
       if (mountedRef.current && useAuthStore.getState().user?.id === initiatingUserId) {
-        setOrderNotice(extractApiErrorMessage(err, 'Không thể hủy đơn hàng này.'));
+        setOrderNotice(extractProfileErrorMessage(err, 'Không thể hủy đơn hàng này.'));
       }
     } finally {
       if (mountedRef.current && useAuthStore.getState().user?.id === initiatingUserId) {

@@ -1,3 +1,4 @@
+import re
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
@@ -52,12 +53,32 @@ class TokenResponse(BaseModel):
     user: UserPublic
 
 
+_PHONE_PATTERN = re.compile(r"^\+?[\d\s\-().]{8,20}$")
+
+
+def _validate_optional_phone(value: str | None) -> str | None:
+    if value is None:
+        return None
+    cleaned = value.strip()
+    if not cleaned:
+        return None
+    digits = re.sub(r"\D", "", cleaned)
+    if not _PHONE_PATTERN.match(cleaned) or not (8 <= len(digits) <= 15):
+        raise ValueError("Invalid phone number format")
+    return cleaned
+
+
 class ProfileUpdate(BaseModel):
     full_name: str | None = Field(default=None, min_length=1, max_length=120)
     phone: str | None = Field(default=None, max_length=32)
-    current_password: str | None = Field(default=None, min_length=8, max_length=128)
+    current_password: str | None = Field(default=None, min_length=1, max_length=128)
     new_password: str | None = Field(default=None, min_length=8, max_length=128)
     new_password_confirmation: str | None = Field(default=None, min_length=8, max_length=128)
+
+    @field_validator("phone")
+    @classmethod
+    def validate_phone(cls, value: str | None) -> str | None:
+        return _validate_optional_phone(value)
 
     @field_validator("full_name")
     @classmethod

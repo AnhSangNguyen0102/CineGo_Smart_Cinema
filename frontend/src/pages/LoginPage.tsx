@@ -24,6 +24,14 @@ export const LoginPage: React.FC = () => {
   const sessionExpired = useAuthStore(
     (state) => state.sessionExpired || (state.isAuthenticated && state.isTokenExpired())
   );
+  const passwordChanged = useAuthStore((state) => state.passwordChanged);
+  const clearPasswordChanged = useAuthStore((state) => state.clearPasswordChanged);
+
+  React.useEffect(() => {
+    if (passwordChanged) {
+      clearPasswordChanged();
+    }
+  }, [passwordChanged, clearPasswordChanged]);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');

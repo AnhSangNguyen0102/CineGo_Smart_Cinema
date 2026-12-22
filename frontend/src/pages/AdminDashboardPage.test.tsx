@@ -68,7 +68,7 @@ describe('AdminDashboardPage', () => {
     expect(screen.getByText('30.0%')).not.toBeNull();
   });
 
-  it('shows date range validation message instead of API error when date_from > date_to', async () => {
+  it('shows only the validation message when date_from is after date_to', async () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
@@ -79,12 +79,14 @@ describe('AdminDashboardPage', () => {
     );
 
     expect(await screen.findByText('42.5%')).not.toBeNull();
-    fireEvent.change(screen.getByLabelText('Từ ngày'), { target: { value: '2026-12-25' } });
-    fireEvent.change(screen.getByLabelText('Đến ngày'), { target: { value: '2026-12-20' } });
+
+    fireEvent.change(screen.getByLabelText('Từ ngày'), { target: { value: '2026-12-31' } });
+    fireEvent.change(screen.getByLabelText('Đến ngày'), { target: { value: '2026-12-01' } });
 
     expect(
       await screen.findByText('Ngày bắt đầu không thể lớn hơn ngày kết thúc.')
     ).not.toBeNull();
     expect(screen.queryByText('Không thể tải dữ liệu Dashboard.')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Thử lại' })).toBeNull();
   });
 });

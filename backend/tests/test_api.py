@@ -1095,3 +1095,55 @@ def test_admin_dashboard_showtime_duration_and_batched_orders() -> None:
         assert rows[0]["user_email"] == cust_email
         assert rows[0]["seat_labels"] == ["A1", "A2"]
         assert rows[0]["items"][0]["item_name"] == f"Popcorn {tag}"
+
+
+def test_profile_update_validates_phone_and_short_wrong_current_password() -> None:
+    email = f"profile-val-{uuid.uuid4().hex[:8]}@example.com"
+    with TestClient(app) as client:
+        reg = client.post(
+            "/api/v1/auth/register",
+            json={
+                "full_name": "Profile Validation User",
+                "email": email,
+                "phone": "0901112222",
+                "password": "Password123",
+                "password_confirmation": "Password123",
+            },
+        )
+        assert reg.status_code == 201
+
+        login = client.post("/api/v1/auth/login", json={"email": email, "password": "Password123"})
+        assert login.status_code == 200
+        headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+        # Malformed phones are rejected with 422
+        bad_phone_chars = client.patch(
+            "/api/v1/auth/me", headers=headers, json={"phone": "abc@@@123"}
+        )
+        assert bad_phone_chars.status_code == 422
+
+        bad_phone_short = client.patch("/api/v1/auth/me", headers=headers, json={"phone": "123"})
+        assert bad_phone_short.status_code == 422
+
+        # Valid phone succeeds
+        ok_phone = client.patch("/api/v1/auth/me", headers=headers, json={"phone": "0909888777"})
+        assert ok_phone.status_code == 200
+        assert ok_phone.json()["phone"] == "0909888777"
+
+        # Empty phone clears to None
+        clear_phone = client.patch("/api/v1/auth/me", headers=headers, json={"phone": ""})
+        assert clear_phone.status_code == 200
+        assert clear_phone.json()["phone"] is None
+
+        # Short wrong current password returns 400 (not Pydantic 422)
+        wrong_short_pw = client.patch(
+            "/api/v1/auth/me",
+            headers=headers,
+            json={
+                "current_password": "wrong",
+                "new_password": "NewPassword123",
+                "new_password_confirmation": "NewPassword123",
+            },
+        )
+        assert wrong_short_pw.status_code == 400
+        assert wrong_short_pw.json()["detail"] == "Current password is incorrect"

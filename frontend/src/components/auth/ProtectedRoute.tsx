@@ -18,9 +18,13 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowe
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const user = useAuthStore((state) => state.user);
   const tokenExpired = useAuthStore((state) => state.isTokenExpired());
+  const passwordChanged = useAuthStore((state) => state.passwordChanged);
   const location = useLocation();
 
   if (!isAuthenticated || tokenExpired) {
+    if (passwordChanged) {
+      return <Navigate to="/login?reset=1" replace />;
+    }
     const currentPath = encodeURIComponent(location.pathname + location.search + location.hash);
     return <Navigate to={`/login?redirect=${currentPath}`} replace />;
   }
