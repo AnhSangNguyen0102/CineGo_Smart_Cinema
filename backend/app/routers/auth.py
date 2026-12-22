@@ -61,6 +61,9 @@ def login(payload: LoginRequest, db: DbSession) -> TokenResponse:
         payload.password,
         user.password_hash if user is not None else dummy_password_hash(),
     )
+    if user is not None and password_ok and user.status == "locked":
+        raise HTTPException(status_code=401, detail="Account locked by administrator")
+
     now = datetime.now(timezone.utc)
     locked_until = user.locked_until if user is not None else None
     if locked_until is not None and locked_until.tzinfo is None:

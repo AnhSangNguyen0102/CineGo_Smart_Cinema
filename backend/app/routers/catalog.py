@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from app.config import get_settings
 from app.dependencies import DbSession
 from app.models import Cinema, FoodItem, Hall, Movie, Seat, SeatHold, Showtime, Ticket, Voucher
-from app.schemas import CinemaOut, FoodOut, MovieOut, PublicVoucherOut, SeatMapOut, SeatOut, ShowtimeOut
+from app.schemas import CinemaOut, FoodOut, MovieOut, PublicVoucherOut, SeatMapOut, SeatMapShowtime, SeatOut, ShowtimeOut
 
 router = APIRouter(tags=["Catalog"])
 
@@ -154,12 +154,16 @@ def list_showtimes(
 
 @router.get("/showtimes/{showtime_id}/seats", response_model=SeatMapOut)
 def get_seat_map(showtime_id: uuid.UUID, db: DbSession) -> SeatMapOut:
-    showtime = db.get(Showtime, showtime_id)
-    if showtime is None:
+    row = db.execute(
+        select(Showtime, Movie, Hall, Cinema)
+        .join(Movie, Showtime.movie_id == Movie.id)
+        .join(Hall, Showtime.hall_id == Hall.id)
+        .join(Cinema, Hall.cinema_id == Cinema.id)
+        .where(Showtime.id == showtime_id)
+    ).one_or_none()
+    if row is None:
         raise HTTPException(status_code=404, detail="Showtime not found")
-    hall = db.get(Hall, showtime.hall_id)
-    if hall is None:
-        raise HTTPException(status_code=500, detail="Showtime data is incomplete")
+    showtime, movie, hall, cinema = row
     now = datetime.now(timezone.utc)
     sold_ids = set(
         db.scalars(
@@ -182,6 +186,18 @@ def get_seat_map(showtime_id: uuid.UUID, db: DbSession) -> SeatMapOut:
     ).all()
     return SeatMapOut(
         showtime_id=showtime_id,
+        showtime=SeatMapShowtime(
+            movie_title=movie.title,
+            cinema_name=cinema.name,
+            hall_name=hall.name,
+            start_at=showtime.start_at,
+            base_price=showtime.base_price,
+            language=showtime.language,
+            age_rating=movie.age_rating,
+            poster_url=movie.poster_url,
+            duration_minutes=movie.duration_minutes,
+            genre=movie.genre,
+        ),
         hold_expires_in_minutes=get_settings().seat_hold_minutes,
         seats=[
             SeatOut(

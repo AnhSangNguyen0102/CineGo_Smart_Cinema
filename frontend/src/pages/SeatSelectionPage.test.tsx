@@ -50,6 +50,18 @@ const mockShowtime = {
 
 const mockSeatMap = {
   showtime_id: 'st-101',
+  showtime: {
+    movie_title: mockShowtime.movieTitle,
+    cinema_name: mockShowtime.cinemaName,
+    hall_name: mockShowtime.hallName,
+    start_at: mockShowtime.startAt,
+    base_price: '85000.00',
+    language: 'en',
+    genre: 'Science Fiction',
+    duration_minutes: 169,
+    age_rating: 'T13',
+    poster_url: null,
+  },
   hold_expires_in_minutes: 5,
   seats: [
     { id: 's-1', row_label: 'A', seat_number: 1, seat_type: 'standard', price: 85000, status: 'available' },
@@ -185,16 +197,7 @@ describe('SeatSelectionPage - Hold Lifecycle & Bug Fix', () => {
     expect(useBookingStore.getState().holdIds).toEqual([]);
   });
 
-  it('Integration test: chọn ghế → Tiếp tục → sang Checkout thì holdIds khác rỗng, giá đúng, nút Xác nhận đơn bật; không có releaseHold', async () => {
-    (bookingApi.holdSeats as any).mockResolvedValue({
-      hold_ids: ['hold-xyz-456'],
-      seat_ids: ['s-1'],
-      expires_at: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
-    });
-
-    // Start with showtime st-101
-    useBookingStore.getState().setShowtime(mockShowtime);
-
+  function openSeatLink() {
     render(
       <QueryClientProvider client={queryClient}>
         <MemoryRouter initialEntries={['/showtimes/st-101/seats']}>
@@ -205,6 +208,41 @@ describe('SeatSelectionPage - Hold Lifecycle & Bug Fix', () => {
         </MemoryRouter>
       </QueryClientProvider>
     );
+  }
+
+  it('replaces a previous booking when opening a link to another showtime', async () => {
+    const booking = useBookingStore.getState();
+    booking.setShowtime({ ...mockShowtime, id: 'st-old', movieTitle: 'Other film' });
+    booking.setSelectedSeats([{ id: 's-1', label: 'A1', price: 50000, seat_type: 'standard' }]);
+    booking.setHolds(['old-hold'], new Date(Date.now() + 60000).toISOString());
+    openSeatLink();
+
+    await screen.findByRole('heading', { name: 'Interstellar' });
+    expect(bookingApi.releaseHold).toHaveBeenCalledWith('old-hold');
+    expect(useBookingStore.getState().selectedSeats).toEqual([]);
+    expect(useBookingStore.getState().holdIds).toEqual([]);
+  });
+
+  it('prevents holds when a direct link lacks showtime details', async () => {
+    (bookingApi.getSeatMap as any).mockResolvedValueOnce({ ...mockSeatMap, showtime: undefined });
+    openSeatLink();
+
+    await screen.findByText(/Thiếu thông tin suất chiếu/);
+    const proceed = screen.getByRole('button', { name: /Tiếp tục/i }) as HTMLButtonElement;
+    expect(proceed.disabled).toBe(true);
+    expect(bookingApi.holdSeats).not.toHaveBeenCalled();
+  });
+
+  it.each(['movie page', 'direct link'])('checkout from %s keeps the showtime, seats and holds', async (entry) => {
+    vi.mocked(bookingApi.holdSeats).mockResolvedValue({
+      hold_ids: ['hold-xyz-456'],
+      seat_ids: ['s-1'],
+      expires_at: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+    });
+    if (entry === 'movie page') {
+      useBookingStore.getState().setShowtime(mockShowtime);
+    }
+    openSeatLink();
 
     // 1. Wait for seat map to load
     await waitFor(() => {
@@ -226,6 +264,13 @@ describe('SeatSelectionPage - Hold Lifecycle & Bug Fix', () => {
 
     // 5. Verify holdIds is NOT empty in store
     const storeState = useBookingStore.getState();
+    expect(storeState.showtime).toMatchObject({
+      id: mockShowtime.id,
+      startAt: mockShowtime.startAt,
+      basePrice: mockShowtime.basePrice,
+    });
+    expect(screen.getByText('Interstellar')).toBeDefined();
+    expect(screen.getByText('CineGo Landmark 81 — Phòng 1')).toBeDefined();
     expect(storeState.holdIds).toEqual(['hold-xyz-456']);
     expect(storeState.holdIds.length).toBeGreaterThan(0);
 

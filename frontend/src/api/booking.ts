@@ -1,4 +1,5 @@
 import apiClient from './client';
+import type { MovieOut, ShowtimeOut } from '../types/movie';
 
 export interface SeatItem {
   id: string;
@@ -11,6 +12,8 @@ export interface SeatItem {
 
 export interface SeatMapResponse {
   showtime_id: string;
+  showtime?: Pick<ShowtimeOut, 'movie_title' | 'cinema_name' | 'hall_name' | 'start_at' | 'base_price' | 'language'> &
+    Pick<MovieOut, 'age_rating' | 'poster_url' | 'duration_minutes' | 'genre'>;
   hold_expires_in_minutes: number;
   seats: SeatItem[];
 }
