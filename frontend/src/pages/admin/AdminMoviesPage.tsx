@@ -9,7 +9,6 @@ import {
   updateAdminMovie,
   deactivateAdminMovie,
 } from '../../api/admin';
-import { extractApiErrorMessage } from '../../api/client';
 import { MovieOut, MovieStatus } from '../../types/movie';
 import { extractApiErrorMessage } from '../../utils/errors';
 

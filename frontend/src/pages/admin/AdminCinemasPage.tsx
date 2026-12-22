@@ -28,7 +28,6 @@ import {
   AdminHall,
   AdminSeat,
 } from '../../api/admin';
-import { extractApiErrorMessage } from '../../api/client';
 import { formatCurrencyVND } from '../../utils/formatters';
 import { extractApiErrorMessage } from '../../utils/errors';
 

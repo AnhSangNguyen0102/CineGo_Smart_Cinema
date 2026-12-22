@@ -95,7 +95,7 @@ export const AdminFoodPage: React.FC = () => {
       const price = Number(foodPrice);
       const stock = Number(foodStock);
       if (!Number.isFinite(price) || price < 0) {
-        throw new Error('Giá bán phải lớn hơn hoặc bằng 0.');
+        throw new Error('Giá bán phải là số lớn hơn hoặc bằng 0.');
       }
       if (!Number.isFinite(stock) || !Number.isInteger(stock) || stock < 0) {
         throw new Error('Tồn kho phải là số nguyên không âm.');
@@ -129,7 +129,7 @@ export const AdminFoodPage: React.FC = () => {
         throw new Error('Giá trị giảm phải lớn hơn 0.');
       }
       if (vType === 'percent' && value > 100) {
-        throw new Error('Voucher phần trăm không được vượt quá 100%.');
+        throw new Error('Giá trị giảm theo phần trăm không được vượt quá 100%.');
       }
       if (!Number.isFinite(minOrder) || minOrder < 0) {
         throw new Error('Đơn tối thiểu phải lớn hơn hoặc bằng 0.');
