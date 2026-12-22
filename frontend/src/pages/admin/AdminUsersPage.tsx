@@ -6,6 +6,7 @@ import AdminModal from '../../components/admin/AdminModal';
 import { listAdminUsers, updateAdminUser } from '../../api/admin';
 import { UserPublic } from '../../types/auth';
 import { useAuthStore } from '../../store/authStore';
+import { extractApiErrorMessage } from '../../utils/errors';
 
 const ROLE_BADGE: Record<string, string> = {
   admin: 'border-brand/50 bg-brand/20 text-brand',
@@ -51,8 +52,8 @@ export const AdminUsersPage: React.FC = () => {
       setEditingUser(null);
       setFormError(null);
     },
-    onError: (err: any) =>
-      setFormError(err?.response?.data?.detail || err?.message || 'Không thể cập nhật người dùng.'),
+    onError: (err: unknown) =>
+      setFormError(extractApiErrorMessage(err, 'Không thể cập nhật người dùng.')),
   });
 
   const openEditUser = (u: UserPublic) => {
