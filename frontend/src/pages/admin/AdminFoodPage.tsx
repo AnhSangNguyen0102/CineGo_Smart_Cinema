@@ -151,9 +151,11 @@ export const AdminFoodPage: React.FC = () => {
           status: vStatus,
         });
       }
-      if (!vCode.trim()) throw new Error('Mã voucher không được để trống.');
+      const trimmedCode = vCode.trim().toUpperCase();
+      if (!trimmedCode) throw new Error('Mã voucher không được để trống.');
+      if (trimmedCode.length < 3) throw new Error('Mã voucher phải có ít nhất 3 ký tự.');
       return createAdminVoucher({
-        code: vCode.trim().toUpperCase(),
+        code: trimmedCode,
         voucher_type: vType,
         value,
         min_order: minOrder,

@@ -104,7 +104,7 @@ export const CinemasPage: React.FC = () => {
       id: st.id,
       movieTitle: st.movie_title,
       cinemaName: st.cinema_name,
-      hallName: st.hall_name,
+      hallName: formatHallName(st.hall_name),
       startAt: st.start_at,
       basePrice: Number(st.base_price),
     });
