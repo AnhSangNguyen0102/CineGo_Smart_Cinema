@@ -6,6 +6,7 @@ import AdminModal from '../../components/admin/AdminModal';
 import { extractApiErrorMessage } from '../../api/client';
 import { AdminOrderResponse, listAdminOrders, cancelAdminOrder } from '../../api/admin';
 import { formatCurrencyVND, formatVietnamDateTime } from '../../utils/formatters';
+import { extractApiErrorMessage } from '../../utils/errors';
 
 const PAGE_SIZE = 20;
 
@@ -118,7 +119,10 @@ export const AdminOrdersPage: React.FC = () => {
             <AlertCircle className="mx-auto h-9 w-9 text-red-400" />
             <p className="text-sm font-bold text-red-200">Không thể tải danh sách đơn hàng.</p>
             <p className="text-xs text-red-300/90 max-w-lg mx-auto">
-              {extractApiErrorMessage(error, 'Đã xảy ra lỗi khi kết nối máy chủ. Vui lòng thử lại.')}
+              {extractApiErrorMessage(
+                error,
+                'Đã xảy ra lỗi khi kết nối máy chủ. Vui lòng thử lại.'
+              )}
             </p>
             <button
               type="button"

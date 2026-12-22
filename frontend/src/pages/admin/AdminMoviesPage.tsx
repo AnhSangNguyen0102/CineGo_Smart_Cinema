@@ -11,6 +11,7 @@ import {
 } from '../../api/admin';
 import { extractApiErrorMessage } from '../../api/client';
 import { MovieOut, MovieStatus } from '../../types/movie';
+import { extractApiErrorMessage } from '../../utils/errors';
 
 const STATUS_BADGE: Record<MovieStatus, { label: string; cls: string }> = {
   now_showing: {
@@ -80,8 +81,8 @@ export const AdminMoviesPage: React.FC = () => {
     mutationFn: async () => {
       const duration = Number(form.duration_minutes);
       if (!form.title.trim()) throw new Error('Tên phim không được để trống.');
-      if (!Number.isFinite(duration) || duration <= 0 || duration > 600) {
-        throw new Error('Thời lượng phải từ 1 đến 600 phút.');
+      if (!Number.isFinite(duration) || !Number.isInteger(duration) || duration <= 0 || duration > 600) {
+        throw new Error('Thời lượng phải là số nguyên từ 1 đến 600 phút.');
       }
 
       const payload = {

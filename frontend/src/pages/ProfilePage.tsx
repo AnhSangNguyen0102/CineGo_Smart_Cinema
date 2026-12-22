@@ -25,6 +25,7 @@ import { updateProfile } from '../api/auth';
 import { listMyOrders, cancelOrder, OrderResponse } from '../api/orders';
 import { clearCustomerQueryCache, myOrdersQueryKey } from '../utils/customerCache';
 import { formatCurrencyVND, formatVietnamDateTime } from '../utils/formatters';
+import { extractApiErrorMessage } from '../utils/errors';
 
 const ORDER_STATUS_BADGE: Record<string, { label: string; cls: string }> = {
   confirmed: {
@@ -137,11 +138,19 @@ export const ProfilePage: React.FC = () => {
       setFormError('Họ và tên không được để trống.');
       return;
     }
+    if (phone.trim().length > 32) {
+      setFormError('Số điện thoại tối đa 32 ký tự.');
+      return;
+    }
 
     const changingPassword = Boolean(currentPassword || newPassword || confirmPassword);
     if (changingPassword) {
       if (!currentPassword) {
         setFormError('Vui lòng nhập mật khẩu hiện tại để đổi mật khẩu.');
+        return;
+      }
+      if (currentPassword.length < 8) {
+        setFormError('Mật khẩu hiện tại phải có ít nhất 8 ký tự.');
         return;
       }
       if (newPassword.length < 8) {
@@ -220,9 +229,7 @@ export const ProfilePage: React.FC = () => {
       }
       if (mountedRef.current && saveRequestIdRef.current === requestId) {
         setFormError(
-          err?.response?.data?.detail ||
-            err?.message ||
-            'Không thể cập nhật hồ sơ. Vui lòng kiểm tra lại.'
+          extractApiErrorMessage(err, 'Không thể cập nhật hồ sơ. Vui lòng kiểm tra lại.')
         );
       }
     } finally {
@@ -243,7 +250,7 @@ export const ProfilePage: React.FC = () => {
       }
     } catch (err: any) {
       if (mountedRef.current && useAuthStore.getState().user?.id === initiatingUserId) {
-        setOrderNotice(err?.response?.data?.detail || 'Không thể hủy đơn hàng này.');
+        setOrderNotice(extractApiErrorMessage(err, 'Không thể hủy đơn hàng này.'));
       }
     } finally {
       if (mountedRef.current && useAuthStore.getState().user?.id === initiatingUserId) {

@@ -113,10 +113,6 @@ export const CinemasPage: React.FC = () => {
 
   const isLoading = isCinemasLoading || isShowtimesLoading;
   const isError = isCinemasError || isShowtimesError;
-  const handleRetry = () => {
-    refetchCinemas();
-    refetchShowtimes();
-  };
 
   return (
     <div className="relative min-h-screen bg-transparent text-cinema-text flex flex-col overflow-x-clip">
@@ -144,11 +140,12 @@ export const CinemasPage: React.FC = () => {
                 Chọn cụm rạp gần bạn để xem lịch chiếu theo ngày, loại phòng IMAX / Standard và đặt ghế trực tiếp.
               </p>
             </div>
-            {!isError && (
-              <div className="text-sm text-cinema-muted">
-                Đang hoạt động: <strong className="text-white">{cinemas.length} cụm rạp</strong>
-              </div>
-            )}
+            <div className="text-sm text-cinema-muted">
+              Đang hoạt động:{' '}
+              <strong className="text-white">
+                {isCinemasError ? '—' : `${cinemas.length} cụm rạp`}
+              </strong>
+            </div>
           </div>
         </section>
 
@@ -220,10 +217,11 @@ export const CinemasPage: React.FC = () => {
           </div>
         ) : isError ? (
           <ErrorState
-            title="Không tải được danh sách rạp và lịch chiếu"
-            message="Đã có lỗi khi kết nối máy chủ. Vui lòng thử lại."
-            retryText="Thử lại"
-            onRetry={handleRetry}
+            message="Không thể tải danh sách rạp và lịch chiếu. Vui lòng thử lại."
+            onRetry={() => {
+              void refetchCinemas();
+              void refetchShowtimes();
+            }}
           />
         ) : groupedByCinema.length === 0 ? (
           <div className="rounded-2xl border border-cinema-border bg-cinema-surface/80 p-10 text-center space-y-3">
@@ -254,7 +252,7 @@ export const CinemasPage: React.FC = () => {
                       {cinema.address}
                     </p>
                   </div>
-                  <span className="self-start shrink-0 whitespace-nowrap rounded-full border border-emerald-500/35 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-300">
+                  <span className="self-start whitespace-nowrap shrink-0 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-300">
                     Đang mở cửa
                   </span>
                 </div>

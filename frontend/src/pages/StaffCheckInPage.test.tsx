@@ -7,13 +7,14 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import StaffCheckInPage from './StaffCheckInPage';
 import RoleRoute from '../components/auth/RoleRoute';
 import { useAuthStore } from '../store/authStore';
-import { checkInTicket, toCheckInPayload, type CheckInResult } from '../api/staff';
+import { checkInTicket, listStaffShowtimes, toCheckInPayload, type CheckInResult } from '../api/staff';
 
 vi.mock('../components/layout/Navbar', () => ({ default: () => null }));
 vi.mock('../components/staff/QrScanner', () => ({ default: () => <div data-testid="scanner" /> }));
 vi.mock('../api/staff', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/staff')>()),
   checkInTicket: vi.fn(),
+  listStaffShowtimes: vi.fn(),
 }));
 
 const okResult: CheckInResult = {
@@ -56,11 +57,13 @@ describe('StaffCheckInPage', () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-12-19T13:00:00Z'));
+    vi.mocked(listStaffShowtimes).mockResolvedValue([]);
   });
   afterEach(() => {
     cleanup();
     vi.useRealTimers();
     vi.mocked(checkInTicket).mockReset();
+    vi.mocked(listStaffShowtimes).mockReset();
   });
 
   it('tells a long QR token apart from a typed ticket code', () => {
@@ -107,5 +110,38 @@ describe('StaffCheckInPage', () => {
     renderPage('customer');
     expect(screen.getByText('Bạn không có quyền truy cập')).toBeDefined();
     expect(screen.queryByText('Soát vé')).toBeNull();
+  });
+
+  it('sends selected showtime_id to checkInTicket when staff picks a showtime', async () => {
+    vi.mocked(listStaffShowtimes).mockResolvedValueOnce([
+      {
+        id: 'st-123',
+        movie_id: 'm1',
+        movie_title: 'Dune: Part Two',
+        cinema_id: 'c1',
+        cinema_name: 'CineGo Landmark 81',
+        hall_id: 'h1',
+        hall_name: 'Hall 1',
+        start_at: '2026-12-19T13:30:00Z',
+        end_at: '2026-12-19T16:00:00Z',
+        language: 'English',
+        base_price: 95000,
+        available_seats: 12,
+      },
+    ]);
+    vi.mocked(checkInTicket).mockResolvedValueOnce(okResult);
+    renderPage('staff');
+
+    const select = await screen.findByLabelText(/Suất chiếu đang soát/);
+    await screen.findByRole('option', { name: /Dune: Part Two/ });
+    fireEvent.change(select, { target: { value: 'st-123' } });
+    typeCode('TK56ECE589EC6FB1CA');
+
+    expect(await screen.findByText('Hợp lệ – mời vào')).toBeDefined();
+    expect(checkInTicket).toHaveBeenCalledWith('TK56ECE589EC6FB1CA', 'st-123');
+    expect(toCheckInPayload('TK56ECE589EC6FB1CA', 'st-123')).toEqual({
+      ticket_code: 'TK56ECE589EC6FB1CA',
+      showtime_id: 'st-123',
+    });
   });
 });

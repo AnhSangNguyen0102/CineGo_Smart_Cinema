@@ -7,6 +7,7 @@ import { extractApiErrorMessage } from '../../api/client';
 import { listAdminUsers, updateAdminUser } from '../../api/admin';
 import { UserPublic } from '../../types/auth';
 import { useAuthStore } from '../../store/authStore';
+import { extractApiErrorMessage } from '../../utils/errors';
 
 const ROLE_BADGE: Record<string, string> = {
   admin: 'border-brand/50 bg-brand/20 text-brand',

@@ -13,6 +13,7 @@ import Navbar from '../components/layout/Navbar';
 import Footer from '../components/layout/Footer';
 import AmbientEffects from '../components/effects/AmbientEffects';
 import { confirmPasswordReset } from '../api/auth';
+import { extractApiErrorMessage } from '../utils/errors';
 
 export const ResetPasswordPage: React.FC = () => {
   const navigate = useNavigate();
@@ -37,6 +38,8 @@ export const ResetPasswordPage: React.FC = () => {
     const errs: { token?: string; newPassword?: string; confirmPassword?: string } = {};
     if (!token.trim()) {
       errs.token = 'Vui lòng nhập mã đặt lại mật khẩu.';
+    } else if (token.trim().length < 32) {
+      errs.token = 'Mã đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.';
     }
     if (!newPassword) {
       errs.newPassword = 'Vui lòng nhập mật khẩu mới.';
@@ -68,7 +71,7 @@ export const ResetPasswordPage: React.FC = () => {
       });
       navigate('/login?reset=1', { replace: true });
     } catch (err: any) {
-      const detail: string | undefined = err?.response?.data?.detail || err?.message;
+      const detail = extractApiErrorMessage(err, '');
       if (!detail || detail.toLowerCase().includes('invalid or expired reset token')) {
         setServerError('Mã đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.');
       } else {

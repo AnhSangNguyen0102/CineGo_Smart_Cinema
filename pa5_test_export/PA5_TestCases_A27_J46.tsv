@@ -1,0 +1,101 @@
+﻿"UC-02.1"	"UC02.1-UI01"	"Đặt lại mật khẩu thành công (happy path) và đăng nhập lại bằng mật khẩu mới"	"1. Đăng nhập customer1@cinego.vn / Password123 tại /login rồi đăng xuất.
+2. Bấm ""Quên mật khẩu?"" để sang /forgot-password, nhập customer1@cinego.vn và bấm ""Gửi liên kết đặt lại"".
+3. Bấm ""Tiếp tục đặt lại mật khẩu"" sang /reset-password?token=..., nhập mật khẩu mới ""NewPass123"" và xác nhận ""NewPass123"", bấm ""Đặt lại mật khẩu"".
+4. Thử đăng nhập bằng mật khẩu cũ Password123, sau đó đăng nhập bằng NewPass123."	"1. Hiện thông báo thành công kèm hộp demo_token (môi trường dev).
+2. Token được điền sẵn trên /reset-password.
+3. Cập nhật thành công, chuyển về /login?reset=1 kèm thông báo xanh.
+4. Mật khẩu cũ bị từ chối (401), mật khẩu mới đăng nhập thành công."	"Hiện hộp xanh ""If the account exists, password reset instructions have been sent."" và hộp vàng ""Mã đặt lại (Dev / Demo)"" (token grkC224CoMMP22yP8tZtoSGQCUXm6Xw6wmU4lvB1ZA8). Sang /reset-password?token=... tự điền token, submit chuyển /login?reset=1 hiện ""Đặt lại mật khẩu thành công! Vui lòng đăng nhập bằng mật khẩu mới."". Password123 báo ""Email hoặc mật khẩu không đúng.""; NewPass123 đăng nhập thành công (""Nguyễn Văn An"")."	"Pass"	"Sang"	"22/12/2026"	"Mới (UC-02.1). Chưa gọi trực tiếp API /auth/me bằng Bearer token cũ do sandbox trình duyệt không đọc localStorage."
+"UC-02.1"	"UC02.1-UI02"	"Kiểm tra ràng buộc email và phản hồi trung lập khi email chưa đăng ký"	"1. Mở /forgot-password, để trống email và bấm ""Gửi liên kết đặt lại"".
+2. Nhập ""abc-khong-hop-le"" và bấm gửi.
+3. Nhập email chưa đăng ký ""khongtontai@cinego.vn"" và bấm gửi."	"1. Báo lỗi bắt buộc nhập email.
+2. Báo lỗi email không đúng định dạng.
+3. Trả thông báo trung lập không tiết lộ tài khoản tồn tại hay không và KHÔNG hiển thị demo_token."	"Để trống báo ""Vui lòng nhập email."". Sai định dạng báo ""Vui lòng nhập địa chỉ email hợp lệ."". Nhập khongtontai@cinego.vn hiện thông báo trung lập ""If the account exists, password reset instructions have been sent."" và KHÔNG hiện hộp ""Mã đặt lại (Dev / Demo)""."	"Pass"	"Sang"	"22/12/2026"	"Mới (UC-02.1)."
+"UC-02.1"	"UC02.1-UI03"	"Kiểm tra token sai định dạng (<32 ký tự), token không tồn tại (>=32 ký tự) và token đã dùng"	"1. Mở /reset-password, nhập token ngắn ""INVALID_TOKEN_123"" và mật khẩu ""ValidPass123"", bấm ""Đặt lại mật khẩu"".
+2. Nhập token 36 ký tự không tồn tại ""invalid-token-0000000000000000000000"" và bấm gửi.
+3. Dán lại token đã sử dụng từ UC02.1-UI01 và bấm gửi."	"1. Cả 3 trường hợp đều từ chối đặt lại mật khẩu và hiển thị thông báo lỗi rõ ràng trên UI.
+2. Không phát sinh lỗi JavaScript chưa xử lý trên console."	"Bước 1 (FAIL): KHÔNG hiện thông báo lỗi trên UI; console ném Uncaught (in promise) TypeError: detail.toLowerCase is not a function tại ResetPasswordPage.tsx:80 (do API trả 422 dạng mảng). Bước 2 (Pass): báo ""Mã đặt lại mật khẩu không hợp lệ hoặc đã hết hạn."". Bước 3 (Pass): dùng lại token báo ""Mã đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.""."	"Fail"	"Sang"	"22/12/2026"	"Mới (UC-02.1). Log lỗi BUG-UC02.1-01 (ResetPasswordPage.tsx:71-72 gọi detail.toLowerCase() khi detail là mảng 422)."
+"UC-02.1"	"UC02.1-UI04"	"Kiểm tra ràng buộc mật khẩu mới trên trang /reset-password"	"1. Mở /reset-password?token=valid-placeholder-token-1234567890123456.
+2. Để trống mật khẩu mới và bấm gửi.
+3. Nhập ""Pass123"" (7 ký tự) / ""Pass123"" và bấm gửi.
+4. Nhập ""Password123"" / ""Password456"" và bấm gửi."	"1. Báo lỗi yêu cầu nhập mật khẩu mới & xác nhận.
+2. Báo lỗi mật khẩu tối thiểu 8 ký tự.
+3. Báo lỗi mật khẩu xác nhận không khớp."	"Để trống báo ""Vui lòng nhập mật khẩu mới."" và ""Vui lòng xác nhận mật khẩu mới."". Nhập Pass123 báo ""Mật khẩu phải có ít nhất 8 ký tự."". Nhập lệch Password123/Password456 báo ""Mật khẩu nhập lại không khớp.""."	"Pass"	"Sang"	"22/12/2026"	"Mới (UC-02.1)."
+"UC-10"	"UC10-UI01"	"Soát vé hợp lệ bằng mã vé ngắn và bằng chuỗi QR token đầy đủ"	"1. Đăng nhập staff@cinego.vn / Password123.
+2. Nhập mã vé D5 ""TKA3C3231E0FC43DB6"" và bấm ""Soát vé"".
+3. Nhập chuỗi QR token đầy đủ của vé D6 và bấm ""Soát vé""."	"1. Đăng nhập Staff tự chuyển về /staff/check-in.
+2. Cả 2 lượt đều báo hợp lệ (xanh), hiển thị đúng ghế/phim/rạp/phòng/giờ VN.
+3. Bộ đếm ""Đã cho vào"" tăng lên 2 khách và lịch sử lưu đủ 2 lượt."	"Tự chuyển /staff/check-in. Mã D5 hiện thẻ xanh ""Hợp lệ – mời vào"" / ""Đã ghi nhận check-in."", ghế D5 · VIP, Avengers: Doomsday, 10:00 · Thứ 4, 23/12/2026, [DEMO] CineGo Landmark 81 — Phòng 1, ""Đã cho vào: 1 khách"". QR token D6 hiện thẻ xanh ghế D6 · VIP, ""Đã cho vào: 2 khách"", lịch sử có đủ D6 và D5."	"Pass"	"Sang"	"22/12/2026"	"Mới (UC-10)."
+"UC-10"	"UC10-UI02"	"Từ chối vé đã được sử dụng (check-in trùng)"	"1. Tại /staff/check-in sau UC10-UI01, nhập lại mã vé D5 ""TKA3C3231E0FC43DB6"".
+2. Bấm ""Soát vé""."	"1. Hiển thị cảnh báo màu vàng ""Vé đã được sử dụng"" kèm thời điểm đã soát trước đó (giờ VN).
+2. Số lượng ""Đã cho vào"" giữ nguyên là 2."	"Hiện thẻ vàng ""Vé đã được sử dụng"" / ""Đã soát lúc 22/12/2026 00:44."" kèm thông tin ghế D5/phim/rạp. Bộ đếm giữ nguyên ""Đã cho vào: 2 khách""."	"Pass"	"Sang"	"22/12/2026"	"Mới (UC-10)."
+"UC-10"	"UC10-UI03"	"Từ chối mã vé sai định dạng, mã không tồn tại và vé hết hạn"	"1. Nhập ""AB"" (<4 ký tự) và bấm ""Soát vé"".
+2. Nhập ""TKINVALID999999"" và bấm ""Soát vé"".
+3. Nhập mã vé của suất đã kết thúc ""TKEXPIRED00001"" và bấm ""Soát vé""."	"1. Cả 3 lượt đều hiện thẻ đỏ ""Không cho vào"" kèm lý do tương ứng (sai định dạng 422, không tìm thấy 404, vé hết hạn 410).
+2. Bộ đếm ""Đã cho vào"" giữ nguyên là 2."	"""AB"" → ""Không cho vào"" / ""Mã nhập vào không đúng định dạng."". ""TKINVALID999999"" → ""Không cho vào"" / ""Không tìm thấy vé. Mã QR hoặc mã vé không hợp lệ."". ""TKEXPIRED00001"" → ""Không cho vào"" / ""Vé đã hết hạn: suất chiếu đã kết thúc."". Bộ đếm vẫn là 2 khách."	"Pass"	"Sang"	"22/12/2026"	"Mới (UC-10)."
+"UC-10"	"UC10-UI04"	"Kiểm tra chặn vé sai suất chiếu (AF 14.2.2.3) và phân quyền truy cập /staff/check-in"	"1. Kiểm tra UI /staff/check-in xem có bộ chọn suất chiếu đang hoạt động để chặn vé sai suất trước khi check-in hay không.
+2. Đăng xuất và truy cập trực tiếp /staff/check-in.
+3. Đăng nhập customer1@cinego.vn / NewPass123 và truy cập /staff/check-in."	"1. Có thể chọn suất chiếu hiện tại (gửi showtime_id) để từ chối vé thuộc suất chiếu khác trước khi soát.
+2. Guest bị chuyển sang /login?redirect=%2Fstaff%2Fcheck-in.
+3. Customer bị chặn 403 Forbidden."	"Bước 1 (FAIL): /staff/check-in KHÔNG có dropdown/bộ chọn suất chiếu (comboboxCount = 0); vé D5/D6 suất ngày 23/12/2026 10:00 vẫn được cho vào ngay kèm cảnh báo mềm ""Suất chiếu còn 33 giờ nữa mới bắt đầu..."". Bước 2 (Pass): Guest chuyển sang /login?redirect=%2Fstaff%2Fcheck-in. Bước 3 (Pass): Customer hiện ""403 Forbidden / Không có quyền truy cập""."	"Fail"	"Sang"	"22/12/2026"	"Mới (UC-10). Log lỗi BUG-UC10-01 (StaffCheckInPage.tsx thiếu chọn suất chiếu gửi showtime_id)."
+"UC-11.1"	"UC11.1-UI01"	"Admin thêm phim mới, tìm kiếm/lọc và đồng bộ lên trang chủ (/)"	"1. Đăng nhập admin@cinego.vn / Password123, mở /admin/movies.
+2. Bấm ""Thêm phim mới"", nhập Tên ""Phim Kiểm Thử PA5"", Thể loại ""Action"", Thời lượng 125, Ngôn ngữ ""English"", Nhãn ""T13"", Đạo diễn ""Đạo diễn Test"", Trạng thái now_showing, Mô tả ""Mô tả kiểm thử PA5"", bấm ""Tạo phim"".
+3. Tìm kiếm ""Phim Kiểm Thử PA5"" và lọc ""Đang chiếu"".
+4. Mở trang chủ (/) tab ""Đang chiếu""."	"1. Tạo phim thành công, hiển thị đúng trong bảng quản trị.
+2. Tìm kiếm và lọc trả đúng 1 dòng.
+3. Phim xuất hiện trên trang chủ tab ""Đang chiếu""."	"Tạo thành công ""Phim Kiểm Thử PA5"" (ĐD: Đạo diễn Test, Action, 125 phút, English · T13, Đang chiếu). Tìm kiếm + lọc hiển thị đúng 1 dòng. Trang chủ / tab ""Đang chiếu 3"" hiển thị ""Phim Kiểm Thử PA5""."	"Pass"	"Sang"	"22/12/2026"	"Mới (UC-11.1). Lưu ý nhỏ: đăng nhập Admin không có ?redirect= chuyển về / thay vì /admin."
+"UC-11.1"	"UC11.1-UI02"	"Chỉnh sửa phim, kiểm tra modal cuộn không bị Footer/Navbar che và hủy chỉnh sửa"	"1. Tại /admin/movies, bấm ""Sửa"" trên phim ""Phim Kiểm Thử PA5"".
+2. Cuộn modal lên/xuống tới cuối form và kiểm tra Footer/Navbar có che nút không.
+3. Sửa tên thành ""Tam Thoi"", bấm ""Hủy"", mở lại kiểm tra.
+4. Đổi tên thành ""Phim Kiểm Thử PA5 (Updated)"", thời lượng 135, trạng thái coming_soon, bấm ""Lưu thay đổi"" rồi nhấn F5."	"1. Modal nổi trên Navbar/Footer, cuộn nội bộ mượt, nút Hủy/Lưu luôn bấm được.
+2. Bấm ""Hủy"" không lưu thay đổi.
+3. Lưu thành công và giữ đúng dữ liệu sau khi F5."	"Navbar (y=0..64.66) và Footer không che modal; nút ""Hủy"" (y=591.31) và ""Lưu thay đổi"" (y=591.97) hiển thị rõ và bấm được. Bấm ""Hủy"" giữ nguyên ""Phim Kiểm Thử PA5"". Sau khi lưu và F5 hiển thị đúng ""Phim Kiểm Thử PA5 (Updated)"", 135 phút, ""Sắp chiếu""."	"Pass"	"Sang"	"22/12/2026"	"Mới (UC-11.1). Xác nhận lỗi overlay cũ đã được khắc phục bằng AdminModal portal."
+"UC-11.1"	"UC11.1-UI03"	"Kiểm tra ràng buộc dữ liệu phim (tên trống, thời lượng 0/700, thời lượng thập phân 120.5)"	"1. Mở ""Thêm phim mới"", để trống tên phim và bấm ""Tạo phim"".
+2. Nhập tên ""Phim Lỗi"", lần lượt thử thời lượng 0 và 700.
+3. Nhập tên ""Phim Lỗi 422"", thời lượng thập phân 120.5 và bấm ""Tạo phim""."	"1. Báo lỗi tên phim không được để trống.
+2. Báo lỗi thời lượng phải từ 1 đến 600 phút.
+3. Xử lý lỗi API 422 an toàn, hiển thị thông báo lỗi đọc được và không crash giao diện."	"Tên trống báo ""Tên phim không được để trống."" (Pass). Thời lượng 0 và 700 báo ""Thời lượng phải từ 1 đến 600 phút."" (Pass). Thời lượng 120.5 (FAIL): CRASH TRẮNG toàn bộ trang React (bodyLen=0); console báo ""Objects are not valid as a React child (found: object with keys {type, loc, msg, input})"". Phải F5 mới khôi phục."	"Fail"	"Sang"	"22/12/2026"	"Mới (UC-11.1). Log lỗi nghiêm trọng BUG-UC11.1-01 (AdminMoviesPage.tsx:112 render thẳng mảng 422)."
+"UC-11.1"	"UC11.1-UI04"	"Ngừng chiếu phim (soft delete inactive) và phân quyền truy cập /admin/movies"	"1. Tại /admin/movies, bấm ""Ngừng chiếu"" trên ""Phim Kiểm Thử PA5 (Updated)"" → ""Xác nhận"".
+2. Mở trang chủ (/) kiểm tra cả 2 tab Đang chiếu và Sắp chiếu.
+3. Đăng nhập bằng tài khoản staff và customer1, truy cập /admin/movies."	"1. Phim chuyển sang ""Ngừng chiếu"" nhưng vẫn giữ bản ghi trong bảng Admin.
+2. Phim bị ẩn khỏi trang chủ.
+3. Staff và Customer bị chặn 403 Forbidden."	"Phim đổi badge ""Ngừng chiếu"" và vẫn còn trong bảng Admin. Trang chủ / ẩn hoàn toàn ở cả tab ""Đang chiếu 2"" và ""Sắp chiếu 1"". Tài khoản staff và customer1 vào /admin/movies đều hiện ""403 Forbidden / Không có quyền truy cập""."	"Pass"	"Sang"	"22/12/2026"	"Mới (UC-11.1)."
+"UC-11.2"	"UC11.2-UI01"	"Thêm mới cụm rạp, thêm phòng chiếu và chỉnh sửa tên phòng tại /admin/cinemas"	"1. Đăng nhập Admin, mở /admin/cinemas.
+2. Bấm ""Thêm cụm rạp"", nhập ""CineGo Test Q7"" / ""100 Nguyễn Văn Linh, Q.7"", bấm ""Lưu"".
+3. Chọn ""CineGo Test Q7"", bấm ""Thêm phòng"", nhập ""Hall IMAX Test"", loại ""IMAX"", 4 hàng × 6 cột.
+4. Sửa tên phòng thành ""Hall IMAX Test 2"", lưu và nhấn F5."	"1. Tạo rạp và phòng chiếu thành công.
+2. Đổi tên phòng thành công và dữ liệu giữ nguyên sau khi tải lại trang."	"Tạo thành công rạp ""CineGo Test Q7"" và phòng ""Hall IMAX Test"" (IMAX, 4 hàng × 6 cột). Đổi tên thành ""Hall IMAX Test 2"", nhấn F5 vẫn hiển thị đúng ""CineGo Test Q7"" và ""Hall IMAX Test 2 · IMAX (4 hàng × 6 cột, active)""."	"Pass"	"Sang"	"22/12/2026"	"Mới (UC-11.2)."
+"UC-11.2"	"UC11.2-UI02"	"Khởi tạo sơ đồ ghế hàng loạt, chỉnh sửa lưới ghế và cập nhật thông tin ghế lẻ"	"1. Chọn ""Hall IMAX Test 2"", thiết lập VIP từ hàng C (+25000), Couple hàng cuối (+50000) và bấm khởi tạo.
+2. Bấm ""Chỉnh sửa sơ đồ"", tắt ghế A1 và bấm ""Lưu sơ đồ"".
+3. Nhấn chọn ghế B2, đổi sang vip, phụ thu 30000, trạng thái inactive và bấm ""Cập nhật ghế""."	"1. Sinh đủ 24 ghế đúng phân loại Standard/VIP/Couple.
+2. Ghế A1 chuyển inactive sau khi lưu sơ đồ.
+3. Ghế B2 cập nhật đúng loại VIP, phụ thu +30.000 ₫ và inactive."	"Bấm ""Tạo sơ đồ 24 ghế"" sinh đúng 24 ghế (A1..B6 Standard, C1..C6 VIP, D1..D6 Couple). Tắt A1 và lưu sơ đồ → A1 chuyển inactive (gạch ngang đỏ). Sửa B2 → hiển thị title=""B2 (vip, +30.000 ₫)"" và kiểu dáng inactive."	"Pass"	"Sang"	"22/12/2026"	"Mới (UC-11.2)."
+"UC-11.2"	"UC11.2-UI03"	"Hiển thị lỗi ràng buộc trong modal rạp/phòng (để trống, trùng tên phòng 409, ngừng rạp đang có suất 409)"	"1. Mở ""Thêm cụm rạp"", để trống tên/địa chỉ và bấm ""Lưu"".
+2. Chọn ""CineGo Test Q7"", bấm ""Thêm phòng"", nhập trùng tên ""Hall IMAX Test 2"" và bấm ""Tạo phòng"".
+3. Sửa ""[DEMO] CineGo Landmark 81"", đổi trạng thái sang inactive và bấm ""Lưu""."	"1. Cả 3 thao tác đều bị từ chối và thông báo lỗi phải hiển thị rõ ràng NGAY TRONG MODAL đang mở."	"Cả 3 đều bị từ chối nhưng KHÔNG hiện lỗi trong modal (FAIL): thông báo (""Tên rạp và địa chỉ không được để trống."", ""A hall with this name already exists in the cinema"", ""Cancel upcoming showtimes before deactivating this cinema"") đều render ở banner trang chính PHÍA SAU lớp backdrop mờ của modal."	"Fail"	"Sang"	"22/12/2026"	"Mới (UC-11.2). Log lỗi BUG-UC11.2-01 (AdminCinemasPage.tsx dùng chung actionError ngoài modal, không render lỗi trong cinemaModal/hallModal)."
+"UC-11.2"	"UC11.2-UI04"	"Chặn sửa ghế đang có vé, chặn thu hẹp phòng đang có vé và kiểm tra phân quyền /admin/cinemas"	"1. Tại ""[DEMO] CineGo Landmark 81"" → ""Hall 1"", chọn ghế D5 (đã bán vé), đổi sang standard/inactive và bấm ""Cập nhật ghế"".
+2. Bấm sửa ""Hall 1"", giảm số cột từ 10 xuống 4 và bấm ""Lưu thay đổi"".
+3. Đăng nhập customer1@cinego.vn, truy cập /admin/cinemas."	"1. Chặn sửa ghế D5 (409) và hiện lỗi rõ ràng.
+2. Chặn thu hẹp phòng (409) và hiện lỗi rõ ràng ngay trong modal.
+3. Customer bị chặn 403 Forbidden."	"Sửa ghế D5 hiện lỗi ""Cannot modify or deactivate a seat with an active hold or ticket"" trên banner trang chính (Pass). Thu hẹp Hall 1 từ 10 xuống 4 cột (FAIL): modal giữ mở nhưng KHÔNG có thông báo lỗi bên trong; lỗi ""Cannot shrink the hall layout while an affected seat has an active hold or ticket"" bị ẩn sau backdrop. customer1 vào /admin/cinemas bị chặn ""403 Forbidden"" (Pass)."	"Fail"	"Sang"	"22/12/2026"	"Mới (UC-11.2). Log lỗi BUG-UC11.2-01 (cùng nguyên nhân lỗi ẩn sau backdrop hallModal)."
+"UC-11.3"	"UC11.3-UI01"	"Tạo suất chiếu bằng bộ chọn 24h giờ VN, nút tự tính (+15p) và lọc danh sách"	"1. Mở /admin/showtimes, bấm ""Tạo suất chiếu"".
+2. Chọn phim ""Spider-Man: Brand New Day (145p)"", phòng ""CineGo Test Q7 · Hall IMAX Test 2"", ngày 28/12/2026, giờ bắt đầu 14h00p.
+3. Bấm ""Tự tính (+15p dọn phòng)"", nhập giá cơ bản 85000 và bấm ""Lưu suất chiếu"".
+4. Lọc theo phim, rạp ""CineGo Test Q7"", trạng thái scheduled."	"1. Nút tự tính điền đúng giờ kết thúc 16h40p (160 phút = 145p phim + 15p dọn phòng).
+2. Lưu thành công và lọc hiển thị đúng suất chiếu theo giờ VN 24h."	"Tự tính điền 16h40p, hiện dòng tóm tắt xanh ""28/12/2026 14:00 → 28/12/2026 16:40 (160 phút · Phim 145 phút + 15 phút dọn phòng)"". Lưu thành công, lọc hiển thị đúng dòng ""28/12/2026 14:00 đến 28/12/2026 16:40 · 85.000 ₫ · 0 / 22 · scheduled""."	"Pass"	"Sang"	"22/12/2026"	"Mới (UC-11.3)."
+"UC-11.3"	"UC11.3-UI02"	"Kiểm tra ràng buộc tạo suất chiếu (end <= start, ngắn hơn phim, trùng giờ 409, giá vé âm -50000)"	"1. Trên cùng phòng ""Hall IMAX Test 2"" ngày 28/12/2026, thử tạo suất 14h00 → 13h00.
+2. Thử tạo suất 14h00 → 15h30 (90p < 145p).
+3. Thử tạo suất trùng giờ 15h00 → 18h00.
+4. Thử tạo suất không trùng 19h00 → 21h40 với giá vé cơ bản -50000."	"1. Báo lỗi giờ kết thúc phải sau giờ bắt đầu.
+2. Báo lỗi thời lượng ngắn hơn thời lượng phim.
+3. Báo lỗi trùng lịch chiếu (409).
+4. Chặn giá vé âm (422) an toàn, hiện thông báo lỗi rõ ràng và không crash UI."	"Bước 1–3 Pass: báo lần lượt ""Thời gian kết thúc phải sau thời gian bắt đầu."", ""Thời lượng suất chiếu (90 phút) ngắn hơn thời lượng phim (145 phút). Vui lòng điều chỉnh giờ kết thúc."", và ""Showtime overlaps an existing screening in this hall"". Bước 4 (FAIL, giá -50000): CRASH TRẮNG toàn bộ trang React (bodyLen=0); console báo ""Objects are not valid as a React child (found: object with keys {type, loc, msg, input, ctx})""."	"Fail"	"Sang"	"22/12/2026"	"Mới (UC-11.3). Log lỗi nghiêm trọng BUG-UC11.3-01 (AdminShowtimesPage.tsx:216 render thẳng mảng 422)."
+"UC-11.3"	"UC11.3-UI03"	"Chỉnh sửa suất chiếu trống (kiểm tra 24h giờ VN) và hủy suất chiếu trống"	"1. Bấm ""Sửa"" trên suất 28/12/2026 14:00 (Hall IMAX Test 2).
+2. Kiểm tra hiển thị bộ chọn giờ 24h, đổi sang 18h00p (tự tính 20h40p), giá 105000 rồi lưu.
+3. Bấm ""Hủy suất"" → ""Xác nhận hủy""."	"1. Bộ chọn giờ hiển thị đúng 14h/00p (không bị nhầm SA/CH).
+2. Cập nhật thành công.
+3. Hủy suất thành công, badge đổi sang cancelled."	"Mở modal hiển thị chuẩn 14h/00p → 16h/40p (không còn lỗi SA/CH). Đổi sang 18h00 → 20h40, giá 105.000 ₫ lưu thành công. Bấm ""Hủy suất"" → ""Xác nhận hủy"" đóng modal, badge đổi sang ""cancelled"" và ẩn nút hủy."	"Pass"	"Sang"	"22/12/2026"	"Mới (UC-11.3). Xác nhận bản sửa bộ chọn 24h giờ VN hoạt động tốt."
+"UC-11.3"	"UC11.3-UI04"	"Chặn sửa lịch và chặn hủy suất chiếu đã có vé bán (2 / 55), kiểm tra phân quyền /admin/showtimes"	"1. Mở ""Sửa"" suất Avengers: Doomsday tại ""[DEMO] CineGo Landmark 81 · Hall 1"" (2 / 55 vé đã bán), đổi giờ bắt đầu từ 10h sang 11h và bấm ""Lưu suất chiếu"".
+2. Đóng modal sửa, bấm ""Hủy suất"" → ""Xác nhận hủy"" trên cùng suất đó.
+3. Đăng nhập staff@cinego.vn, truy cập /admin/showtimes."	"1. Chặn đổi lịch suất có vé (409) và hiện lỗi trong modal.
+2. Chặn hủy suất đã phát hành vé (409) và hiện thông báo lỗi rõ ràng.
+3. Staff bị chặn 403 Forbidden."	"Đổi giờ bắt đầu hiện đúng lỗi trong modal: ""Cannot change movie, hall, or schedule of a showtime that already has bookings"" (Pass). Xác nhận hủy suất có vé (FAIL): thất bại im lặng, KHÔNG hiện bất kỳ thông báo lỗi nào trên modal hay trang chính, modal ""Xác nhận hủy suất chiếu"" bị kẹt mở. staff vào /admin/showtimes bị chặn ""403 Forbidden"" (Pass)."	"Fail"	"Sang"	"22/12/2026"	"Mới (UC-11.3). Log lỗi BUG-UC11.3-02 (cancelMutation tại AdminShowtimesPage.tsx:219-225 thiếu onError)."

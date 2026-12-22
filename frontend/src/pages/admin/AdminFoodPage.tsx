@@ -20,8 +20,34 @@ import {
   AdminFoodItem,
 } from '../../api/admin';
 import { PublicVoucher } from '../../api/catalog';
-import { extractApiErrorMessage } from '../../api/client';
-import { formatCurrencyVND, formatToDatetimeLocal, formatVietnamDateTime } from '../../utils/formatters';
+import { formatCurrencyVND, formatVietnamDateTime } from '../../utils/formatters';
+import { extractApiErrorMessage } from '../../utils/errors';
+
+function isoToVnLocalInput(iso?: string | null): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return '';
+  const formatter = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+  const parts = formatter.formatToParts(d);
+  const get = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value || '';
+  const rawHour = get('hour');
+  const hour = rawHour === '24' ? '00' : rawHour.padStart(2, '0');
+  return `${get('year')}-${get('month')}-${get('day')}T${hour}:${get('minute').padStart(2, '0')}`;
+}
+
+function vnLocalInputToIso(value: string): string | null {
+  if (!value) return null;
+  const d = new Date(`${value}:00+07:00`);
+  return isNaN(d.getTime()) ? null : d.toISOString();
+}
 
 export const AdminFoodPage: React.FC = () => {
   const queryClient = useQueryClient();
@@ -66,24 +92,19 @@ export const AdminFoodPage: React.FC = () => {
       if (!foodName.trim() || !foodCategory.trim()) {
         throw new Error('Tên món và danh mục không được để trống.');
       }
-      const parsedPrice = Number(foodPrice);
-      const parsedStock = Number(foodStock);
-      if (foodPrice.trim() === '' || Number.isNaN(parsedPrice) || parsedPrice < 0) {
-        throw new Error('Giá bán phải là số lớn hơn hoặc bằng 0.');
+      const price = Number(foodPrice);
+      const stock = Number(foodStock);
+      if (!Number.isFinite(price) || price < 0) {
+        throw new Error('Giá bán phải lớn hơn hoặc bằng 0.');
       }
-      if (
-        foodStock.trim() === '' ||
-        Number.isNaN(parsedStock) ||
-        !Number.isInteger(parsedStock) ||
-        parsedStock < 0
-      ) {
-        throw new Error('Tồn kho phải là số nguyên lớn hơn hoặc bằng 0.');
+      if (!Number.isFinite(stock) || !Number.isInteger(stock) || stock < 0) {
+        throw new Error('Tồn kho phải là số nguyên không âm.');
       }
       const payload = {
         name: foodName.trim(),
         category: foodCategory.trim(),
-        price: parsedPrice,
-        stock: parsedStock,
+        price,
+        stock,
         image_url: foodImage.trim() || null,
         status: foodStatus,
       };
@@ -100,38 +121,32 @@ export const AdminFoodPage: React.FC = () => {
 
   const voucherMutation = useMutation({
     mutationFn: async () => {
-      const parsedValue = Number(vValue);
-      const parsedMinOrder = vMinOrder.trim() === '' ? 0 : Number(vMinOrder);
-      const parsedMaxDiscount = vMaxDiscount.trim() === '' ? 0 : Number(vMaxDiscount);
-      const parsedUsageLimit = vUsageLimit.trim() === '' ? null : Number(vUsageLimit);
-
-      if (vValue.trim() === '' || Number.isNaN(parsedValue) || parsedValue <= 0) {
+      const value = Number(vValue);
+      const minOrder = Number(vMinOrder);
+      const maxDiscount = Number(vMaxDiscount);
+      const usageLimit = vUsageLimit.trim() ? Number(vUsageLimit) : null;
+      if (!Number.isFinite(value) || value <= 0) {
         throw new Error('Giá trị giảm phải lớn hơn 0.');
       }
-      const effectiveType = editingVoucher ? editingVoucher.voucher_type : vType;
-      if (effectiveType === 'percent' && parsedValue > 100) {
-        throw new Error('Giá trị giảm theo phần trăm không được vượt quá 100%.');
+      if (vType === 'percent' && value > 100) {
+        throw new Error('Voucher phần trăm không được vượt quá 100%.');
       }
-      if (Number.isNaN(parsedMinOrder) || parsedMinOrder < 0) {
-        throw new Error('Đơn tối thiểu không được nhỏ hơn 0.');
+      if (!Number.isFinite(minOrder) || minOrder < 0) {
+        throw new Error('Đơn tối thiểu phải lớn hơn hoặc bằng 0.');
       }
-      if (Number.isNaN(parsedMaxDiscount) || parsedMaxDiscount < 0) {
-        throw new Error('Giảm tối đa không được nhỏ hơn 0.');
+      if (!Number.isFinite(maxDiscount) || maxDiscount < 0) {
+        throw new Error('Giảm tối đa phải lớn hơn hoặc bằng 0.');
       }
-      if (
-        parsedUsageLimit !== null &&
-        (Number.isNaN(parsedUsageLimit) || !Number.isInteger(parsedUsageLimit) || parsedUsageLimit < 0)
-      ) {
-        throw new Error('Giới hạn lượt phải là số nguyên lớn hơn hoặc bằng 0.');
+      if (usageLimit !== null && (!Number.isInteger(usageLimit) || usageLimit < 0)) {
+        throw new Error('Giới hạn lượt dùng phải là số nguyên không âm.');
       }
-
-      const endsIso = vEndsLocal ? new Date(vEndsLocal).toISOString() : null;
+      const endsIso = vnLocalInputToIso(vEndsLocal);
       if (editingVoucher) {
         return updateAdminVoucher(editingVoucher.id, {
-          value: parsedValue,
-          min_order: parsedMinOrder,
-          max_discount: parsedMaxDiscount,
-          usage_limit: parsedUsageLimit,
+          value,
+          min_order: minOrder,
+          max_discount: maxDiscount,
+          usage_limit: usageLimit,
           ends_at: endsIso,
           status: vStatus,
         });
@@ -142,10 +157,10 @@ export const AdminFoodPage: React.FC = () => {
       return createAdminVoucher({
         code: trimmedCode,
         voucher_type: vType,
-        value: parsedValue,
-        min_order: parsedMinOrder,
-        max_discount: parsedMaxDiscount,
-        usage_limit: parsedUsageLimit,
+        value,
+        min_order: minOrder,
+        max_discount: maxDiscount,
+        usage_limit: usageLimit,
         ends_at: endsIso,
         status: vStatus,
       });
@@ -205,7 +220,7 @@ export const AdminFoodPage: React.FC = () => {
     setVMinOrder(String(v.min_order));
     setVMaxDiscount(String(v.max_discount));
     setVUsageLimit(v.usage_limit != null ? String(v.usage_limit) : '');
-    setVEndsLocal(formatToDatetimeLocal(v.ends_at));
+    setVEndsLocal(isoToVnLocalInput(v.ends_at));
     setVStatus(v.status === 'inactive' ? 'inactive' : 'active');
     setFormError(null);
     setVoucherModal(true);
