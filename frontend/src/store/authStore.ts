@@ -10,8 +10,11 @@ export interface AuthState {
   isAuthenticated: boolean;
   /** True when the session ended because the token expired or was rejected (not a manual logout). */
   sessionExpired: boolean;
+  /** Transient flag set right after a user-initiated password change so ProtectedRoute redirects to /login?reset=1. */
+  passwordChanged: boolean;
   login: (data: TokenResponse) => void;
-  logout: () => void;
+  logout: (options?: { passwordChanged?: boolean }) => void;
+  clearPasswordChanged: () => void;
   expireSession: () => void;
   setUser: (user: UserPublic | null, expectedToken?: string) => void;
   isTokenExpired: () => boolean;
@@ -24,6 +27,7 @@ const LOGGED_OUT_SLICE = {
   token_expires_at: null,
   isAuthenticated: false,
   sessionExpired: false,
+  passwordChanged: false,
 } as const;
 
 export function readRawStoredAccessToken(): string | null {
@@ -100,11 +104,19 @@ export const useAuthStore = create<AuthState>()(
           token_expires_at: tokenExpiresAt,
           isAuthenticated: true,
           sessionExpired: false,
+          passwordChanged: false,
         });
       },
 
-      logout: () => {
-        set({ ...LOGGED_OUT_SLICE });
+      logout: (options?: { passwordChanged?: boolean }) => {
+        set({
+          ...LOGGED_OUT_SLICE,
+          passwordChanged: Boolean(options?.passwordChanged),
+        });
+      },
+
+      clearPasswordChanged: () => {
+        set({ passwordChanged: false });
       },
 
       expireSession: () => {
@@ -158,6 +170,15 @@ export const useAuthStore = create<AuthState>()(
     {
       name: 'cinego_token',
       storage: safeAuthStorage,
+      partialize: (state) =>
+        ({
+          access_token: state.access_token,
+          user: state.user,
+          expires_in: state.expires_in,
+          token_expires_at: state.token_expires_at,
+          isAuthenticated: state.isAuthenticated,
+          sessionExpired: state.sessionExpired,
+        }) as AuthState,
       merge: (persistedState, currentState) => {
         const persisted = persistedState as Partial<AuthState> | undefined;
         const access_token = persisted?.access_token ?? null;
@@ -184,6 +205,7 @@ export const useAuthStore = create<AuthState>()(
           token_expires_at,
           isAuthenticated: true,
           sessionExpired: false,
+          passwordChanged: false,
         };
       },
     }

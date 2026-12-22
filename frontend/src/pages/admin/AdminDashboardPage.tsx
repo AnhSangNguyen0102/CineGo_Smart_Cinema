@@ -181,7 +181,7 @@ export const AdminDashboardPage: React.FC = () => {
         )}
       </section>
 
-      {isLoading ? (
+      {dateRangeError ? null : isLoading ? (
         <div className="flex items-center justify-center py-20 rounded-2xl border border-cinema-border bg-cinema-surface/75">
           <Loader2 className="h-6 w-6 animate-spin text-brand mr-2.5" />
           <span className="text-sm text-cinema-muted">Đang tổng hợp số liệu thống kê...</span>

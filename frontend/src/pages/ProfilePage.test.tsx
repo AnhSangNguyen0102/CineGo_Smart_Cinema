@@ -2,9 +2,10 @@
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import ProfilePage from './ProfilePage';
+import ProtectedRoute from '../components/auth/ProtectedRoute';
 import AuthInitializer from '../components/auth/AuthInitializer';
 import { useAuthStore } from '../store/authStore';
 import * as authApi from '../api/auth';
@@ -225,5 +226,125 @@ describe('ProfilePage cross-tab session safety', () => {
     expect(window.localStorage.getItem('cinego_token')).toBe(serializedB);
     expect(useAuthStore.getState().access_token).toBe('token-b');
     expect(useAuthStore.getState().user?.id).toBe(userB.id);
+  });
+});
+
+function LocationProbe() {
+  const location = useLocation();
+  return <div data-testid="login-location">{location.pathname + location.search}</div>;
+}
+
+describe('ProfilePage validation and redirect fixes', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    useAuthStore.getState().logout();
+    window.localStorage.clear();
+    useAuthStore.getState().login({
+      access_token: 'token-a',
+      token_type: 'bearer',
+      expires_in: 1800,
+      user: userA,
+    });
+    vi.mocked(authApi.me).mockResolvedValue(userA);
+    vi.mocked(ordersApi.listMyOrders).mockResolvedValue([]);
+  });
+
+  afterEach(() => {
+    useAuthStore.getState().logout();
+    window.localStorage.clear();
+    cleanup();
+  });
+
+  it('rejects malformed phone numbers client-side without calling updateProfile', async () => {
+    renderProfile();
+
+    fireEvent.change(screen.getByLabelText('Số điện thoại'), { target: { value: 'abc@@@123' } });
+    fireEvent.click(screen.getByRole('button', { name: /Lưu thay đổi/i }));
+
+    expect(await screen.findByText(/Số điện thoại không hợp lệ/)).not.toBeNull();
+    expect(authApi.updateProfile).not.toHaveBeenCalled();
+  });
+
+  it('localizes "Current password is incorrect" into Vietnamese', async () => {
+    vi.mocked(authApi.updateProfile).mockRejectedValueOnce({
+      response: { status: 400, data: { detail: 'Current password is incorrect' } },
+      message: 'Current password is incorrect',
+    });
+
+    renderProfile();
+
+    fireEvent.change(screen.getByLabelText('Mật khẩu hiện tại'), { target: { value: 'WrongPass123' } });
+    fireEvent.change(screen.getByLabelText('Mật khẩu mới'), { target: { value: 'NewSecret123' } });
+    fireEvent.change(screen.getByLabelText('Xác nhận mật khẩu mới'), { target: { value: 'NewSecret123' } });
+    fireEvent.click(screen.getByRole('button', { name: /Lưu thay đổi/i }));
+
+    expect(await screen.findByText('Mật khẩu hiện tại không đúng.')).not.toBeNull();
+  });
+
+  it('renders a readable error instead of crashing on FastAPI 422 array detail', async () => {
+    vi.mocked(authApi.updateProfile).mockRejectedValueOnce({
+      response: {
+        status: 422,
+        data: {
+          detail: [
+            {
+              type: 'string_too_short',
+              loc: ['body', 'current_password'],
+              msg: 'String should have at least 8 characters',
+              input: 'wrong',
+              ctx: { min_length: 8 },
+            },
+          ],
+        },
+      },
+      message: 'body.current_password: String should have at least 8 characters',
+    });
+
+    renderProfile();
+
+    fireEvent.change(screen.getByLabelText('Mật khẩu hiện tại'), { target: { value: 'wrong' } });
+    fireEvent.change(screen.getByLabelText('Mật khẩu mới'), { target: { value: 'NewSecret123' } });
+    fireEvent.change(screen.getByLabelText('Xác nhận mật khẩu mới'), { target: { value: 'NewSecret123' } });
+    fireEvent.click(screen.getByRole('button', { name: /Lưu thay đổi/i }));
+
+    expect(
+      await screen.findByText('body.current_password: String should have at least 8 characters')
+    ).not.toBeNull();
+  });
+
+  it('redirects to /login?reset=1 instead of /login?redirect=%2Fprofile after password change under ProtectedRoute', async () => {
+    vi.mocked(authApi.updateProfile).mockResolvedValueOnce(userA);
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: 0 } },
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <AuthInitializer>
+          <MemoryRouter initialEntries={['/profile']}>
+            <Routes>
+              <Route
+                path="/profile"
+                element={
+                  <ProtectedRoute>
+                    <ProfilePage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route path="/login" element={<LocationProbe />} />
+            </Routes>
+          </MemoryRouter>
+        </AuthInitializer>
+      </QueryClientProvider>
+    );
+
+    fireEvent.change(screen.getByLabelText('Mật khẩu hiện tại'), { target: { value: 'OldSecret123' } });
+    fireEvent.change(screen.getByLabelText('Mật khẩu mới'), { target: { value: 'NewSecret123' } });
+    fireEvent.change(screen.getByLabelText('Xác nhận mật khẩu mới'), { target: { value: 'NewSecret123' } });
+    fireEvent.click(screen.getByRole('button', { name: /Lưu thay đổi/i }));
+
+    const loc = await screen.findByTestId('login-location');
+    expect(loc.textContent).toBe('/login?reset=1');
+    expect(useAuthStore.getState().isAuthenticated).toBe(false);
   });
 });

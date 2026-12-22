@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import AdminDashboardPage from './admin/AdminDashboardPage';
@@ -66,5 +66,27 @@ describe('AdminDashboardPage', () => {
     expect(screen.getAllByText('Cosmic Horizon').length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText('12 / 40')).not.toBeNull();
     expect(screen.getByText('30.0%')).not.toBeNull();
+  });
+
+  it('shows only the validation message when date_from is after date_to', async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>
+          <AdminDashboardPage />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    expect(await screen.findByText('42.5%')).not.toBeNull();
+
+    fireEvent.change(screen.getByLabelText('Từ ngày'), { target: { value: '2026-12-31' } });
+    fireEvent.change(screen.getByLabelText('Đến ngày'), { target: { value: '2026-12-01' } });
+
+    expect(
+      await screen.findByText('Ngày bắt đầu không thể lớn hơn ngày kết thúc.')
+    ).not.toBeNull();
+    expect(screen.queryByText('Không thể tải dữ liệu Dashboard.')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Thử lại' })).toBeNull();
   });
 });
