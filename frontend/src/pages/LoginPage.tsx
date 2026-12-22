@@ -21,7 +21,6 @@ export const LoginPage: React.FC = () => {
     (state) => state.isAuthenticated && !state.isTokenExpired()
   );
   const currentUser = useAuthStore((state) => state.user);
-  const user = useAuthStore((state) => state.user);
   const sessionExpired = useAuthStore(
     (state) => state.sessionExpired || (state.isAuthenticated && state.isTokenExpired())
   );
@@ -43,9 +42,7 @@ export const LoginPage: React.FC = () => {
     !rawRedirect.startsWith('/login') &&
     !rawRedirect.startsWith('/register')
       ? rawRedirect
-      : user?.role === 'staff'
-        ? '/staff/check-in'
-        : '/';
+      : null;
 
   // If already logged in, navigate away
   React.useEffect(() => {

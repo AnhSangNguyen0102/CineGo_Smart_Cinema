@@ -234,7 +234,11 @@ export const MovieDiscovery: React.FC = () => {
           </div>
         ) : isError ? (
           <ErrorState
-            onRetry={() => refetch()}
+            onRetry={() => {
+              refetch();
+              nowShowingCount.refetch();
+              comingSoonCount.refetch();
+            }}
             message="Không tải được danh sách phim. Bấm Thử lại để tải lại."
           />
         ) : movies.length === 0 ? (

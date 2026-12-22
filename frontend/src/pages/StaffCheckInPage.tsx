@@ -1,5 +1,5 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import {
   AlertTriangle,
   Camera,
@@ -14,7 +14,12 @@ import {
 import Navbar from '../components/layout/Navbar';
 import QrScanner from '../components/staff/QrScanner';
 import { seatTypeLabel } from '../components/booking/seatTypes';
-import { checkInTicket, CheckInResult, describeCheckInError } from '../api/staff';
+import {
+  checkInTicket,
+  CheckInResult,
+  describeCheckInError,
+  listStaffShowtimes,
+} from '../api/staff';
 import { useAuthStore } from '../store/authStore';
 import {
   formatHallName,
@@ -43,11 +48,18 @@ export const StaffCheckInPage: React.FC = () => {
   const user = useAuthStore((s) => s.user);
   const [cameraOn, setCameraOn] = useState(false);
   const [manualCode, setManualCode] = useState('');
+  const [selectedShowtimeId, setSelectedShowtimeId] = useState('');
   const [current, setCurrent] = useState<Outcome | null>(null);
   const [history, setHistory] = useState<Outcome[]>([]);
   const [holding, setHolding] = useState(false);
   const lastScan = useRef<{ text: string; at: number } | null>(null);
   const holdTimer = useRef<number>();
+
+  const { data: staffShowtimes = [] } = useQuery({
+    queryKey: ['staff-showtimes'],
+    queryFn: listStaffShowtimes,
+    staleTime: 60_000,
+  });
 
   const record = (outcome: Outcome) => {
     setCurrent(outcome);
@@ -59,7 +71,8 @@ export const StaffCheckInPage: React.FC = () => {
   };
 
   const mutation = useMutation({
-    mutationFn: (input: string) => checkInTicket(input),
+    mutationFn: (input: string) =>
+      selectedShowtimeId ? checkInTicket(input, selectedShowtimeId) : checkInTicket(input),
     onSuccess: (data) =>
       record({ kind: data.result === 'checked_in' ? 'ok' : 'used', data, at: Date.now() }),
     onError: (err, input) =>
@@ -126,6 +139,34 @@ export const StaffCheckInPage: React.FC = () => {
         <div className="grid gap-6 lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)]">
           {/* Scanner + manual entry */}
           <section className="space-y-4">
+            <div className="rounded-2xl bg-[#0b0f24]/90 border border-white/10 p-4">
+              <label
+                htmlFor="staff-showtime"
+                className="text-sm font-bold text-white flex items-center gap-2 mb-2"
+              >
+                <Clock className="w-4 h-4 text-brand" /> Suất chiếu đang soát
+              </label>
+              <select
+                id="staff-showtime"
+                value={selectedShowtimeId}
+                onChange={(e) => setSelectedShowtimeId(e.target.value)}
+                className="w-full h-10 px-3 rounded-btn bg-white/5 border border-white/15 text-xs sm:text-sm text-white focus:outline-none focus:border-brand"
+              >
+                <option className="bg-[#0b0f24] text-white" value="">
+                  Tất cả suất chiếu (không lọc theo suất)
+                </option>
+                {staffShowtimes.map((st) => (
+                  <option className="bg-[#0b0f24] text-white" key={st.id} value={st.id}>
+                    {formatVietnamDateTime(st.start_at)} · {st.movie_title} — {st.cinema_name} (
+                    {formatHallName(st.hall_name)})
+                  </option>
+                ))}
+              </select>
+              <p className="mt-1.5 text-[11px] text-cinema-muted">
+                Chọn một suất chiếu để tự động từ chối vé thuộc suất chiếu khác.
+              </p>
+            </div>
+
             <div className="rounded-2xl bg-[#0b0f24]/90 border border-white/10 p-4">
               <div className="flex items-center justify-between mb-3">
                 <h2 className="text-sm font-bold text-white flex items-center gap-2">

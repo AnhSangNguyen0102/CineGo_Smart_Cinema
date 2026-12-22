@@ -28,7 +28,9 @@ import {
   AdminHall,
   AdminSeat,
 } from '../../api/admin';
+import { extractApiErrorMessage } from '../../api/client';
 import { formatCurrencyVND } from '../../utils/formatters';
+import { extractApiErrorMessage } from '../../utils/errors';
 
 const SEAT_TYPE_BADGE: Record<AdminSeat['seat_type'], string> = {
   standard: 'border-slate-500/60 bg-slate-800/80 text-slate-200',
@@ -131,6 +133,8 @@ export const AdminCinemasPage: React.FC = () => {
   const [seatStatusEdit, setSeatStatusEdit] = useState<'active' | 'inactive'>('active');
 
   const [actionError, setActionError] = useState<string | null>(null);
+  const [cinemaError, setCinemaError] = useState<string | null>(null);
+  const [hallError, setHallError] = useState<string | null>(null);
 
   const { data: cinemas = [], isLoading } = useQuery<AdminCinemaWithHalls[]>({
     queryKey: ['admin-cinemas'],
@@ -191,9 +195,10 @@ export const AdminCinemasPage: React.FC = () => {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin-cinemas'] });
       setCinemaModal(false);
+      setCinemaError(null);
       setActionError(null);
     },
-    onError: (err: any) => setActionError(err?.response?.data?.detail || err?.message || 'Lỗi lưu rạp.'),
+    onError: (err: unknown) => setCinemaError(extractApiErrorMessage(err, 'Lỗi lưu rạp.')),
   });
 
   const hallMutation = useMutation({
@@ -236,9 +241,10 @@ export const AdminCinemasPage: React.FC = () => {
       setLayoutDraft([]);
       setShowAutoGenerateOptions(false);
       setSelectedSeat(null);
+      setHallError(null);
       setActionError(null);
     },
-    onError: (err: any) => setActionError(err?.response?.data?.detail || err?.message || 'Lỗi lưu phòng.'),
+    onError: (err: unknown) => setHallError(extractApiErrorMessage(err, 'Lỗi lưu phòng.')),
   });
 
   const hallStatusMutation = useMutation({
@@ -248,8 +254,8 @@ export const AdminCinemasPage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ['admin-cinemas'] });
       setActionError(null);
     },
-    onError: (err: any) =>
-      setActionError(err?.response?.data?.detail || 'Không thể đổi trạng thái phòng chiếu.'),
+    onError: (err: unknown) =>
+      setActionError(extractApiErrorMessage(err, 'Không thể đổi trạng thái phòng chiếu.')),
   });
 
   const bulkSeatMutation = useMutation({
@@ -272,8 +278,8 @@ export const AdminCinemasPage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ['admin-hall-seats', activeHall?.id] });
       setActionError(null);
     },
-    onError: (err: any) =>
-      setActionError(err?.response?.data?.detail || 'Không thể khởi tạo sơ đồ ghế.'),
+    onError: (err: unknown) =>
+      setActionError(extractApiErrorMessage(err, 'Không thể khởi tạo sơ đồ ghế.')),
   });
 
   const layoutMutation = useMutation({
@@ -299,8 +305,8 @@ export const AdminCinemasPage: React.FC = () => {
       setSelectedSeat(null);
       setActionError(null);
     },
-    onError: (err: any) =>
-      setActionError(err?.response?.data?.detail || 'Không thể cập nhật sơ đồ ghế.'),
+    onError: (err: unknown) =>
+      setActionError(extractApiErrorMessage(err, 'Không thể cập nhật sơ đồ ghế.')),
   });
 
   const seatUpdateMutation = useMutation({
@@ -317,8 +323,8 @@ export const AdminCinemasPage: React.FC = () => {
       if (updated) setSelectedSeat(updated);
       setActionError(null);
     },
-    onError: (err: any) =>
-      setActionError(err?.response?.data?.detail || 'Không thể cập nhật ghế đang có vé/giữ chỗ.'),
+    onError: (err: unknown) =>
+      setActionError(extractApiErrorMessage(err, 'Không thể cập nhật ghế đang có vé/giữ chỗ.')),
   });
 
   const openSeatInspector = (seat: AdminSeat) => {
@@ -341,6 +347,7 @@ export const AdminCinemasPage: React.FC = () => {
             setCinemaName('');
             setCinemaAddress('');
             setCinemaStatus('active');
+            setCinemaError(null);
             setCinemaModal(true);
             setActionError(null);
           }}
@@ -404,6 +411,7 @@ export const AdminCinemasPage: React.FC = () => {
                             setCinemaName(c.name);
                             setCinemaAddress(c.address);
                             setCinemaStatus(c.status === 'inactive' ? 'inactive' : 'active');
+                            setCinemaError(null);
                             setCinemaModal(true);
                           }}
                           className="rounded-lg border border-cinema-border p-1.5 text-cinema-muted hover:text-white"
@@ -447,6 +455,7 @@ export const AdminCinemasPage: React.FC = () => {
                       setHallType('Standard 2D');
                       setHallRows('6');
                       setHallCols('8');
+                      setHallError(null);
                       setHallModal(true);
                       setActionError(null);
                     }}
@@ -498,6 +507,7 @@ export const AdminCinemasPage: React.FC = () => {
                               setHallType(h.hall_type);
                               setHallRows(String(h.rows_count));
                               setHallCols(String(h.columns_count));
+                              setHallError(null);
                               setHallModal(true);
                               setActionError(null);
                             }}
@@ -917,14 +927,20 @@ export const AdminCinemasPage: React.FC = () => {
       {/* Cinema Modal */}
       <AdminModal
         isOpen={cinemaModal}
-        onClose={() => setCinemaModal(false)}
+        onClose={() => {
+          setCinemaModal(false);
+          setCinemaError(null);
+        }}
         title={editingCinema ? 'Cập nhật cụm rạp' : 'Thêm cụm rạp mới'}
         maxWidthClass="max-w-md"
         footer={
           <>
             <button
               type="button"
-              onClick={() => setCinemaModal(false)}
+              onClick={() => {
+                setCinemaModal(false);
+                setCinemaError(null);
+              }}
               className="rounded-btn border border-cinema-border px-4 py-2 text-xs font-bold text-cinema-muted hover:text-white"
             >
               Hủy
@@ -940,6 +956,12 @@ export const AdminCinemasPage: React.FC = () => {
           </>
         }
       >
+        {cinemaError && (
+          <div className="flex items-center gap-2 rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-200">
+            <AlertCircle className="h-4 w-4 text-red-400 shrink-0" />
+            <span>{cinemaError}</span>
+          </div>
+        )}
         <div className="space-y-3 text-sm">
           <div>
             <label className="block text-xs font-semibold text-cinema-muted mb-1">Tên rạp *</label>
@@ -978,14 +1000,20 @@ export const AdminCinemasPage: React.FC = () => {
       {/* Hall Modal */}
       <AdminModal
         isOpen={hallModal}
-        onClose={() => setHallModal(false)}
+        onClose={() => {
+          setHallModal(false);
+          setHallError(null);
+        }}
         title={editingHall ? 'Chỉnh sửa phòng chiếu' : 'Thêm phòng chiếu mới'}
         maxWidthClass="max-w-md"
         footer={
           <>
             <button
               type="button"
-              onClick={() => setHallModal(false)}
+              onClick={() => {
+                setHallModal(false);
+                setHallError(null);
+              }}
               className="rounded-btn border border-cinema-border px-4 py-2 text-xs font-bold text-cinema-muted hover:text-white"
             >
               Hủy
@@ -1001,6 +1029,12 @@ export const AdminCinemasPage: React.FC = () => {
           </>
         }
       >
+        {hallError && (
+          <div className="flex items-center gap-2 rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-200">
+            <AlertCircle className="h-4 w-4 text-red-400 shrink-0" />
+            <span>{hallError}</span>
+          </div>
+        )}
         <div className="space-y-3 text-sm">
           <div>
             <label className="block text-xs font-semibold text-cinema-muted mb-1">Tên phòng *</label>

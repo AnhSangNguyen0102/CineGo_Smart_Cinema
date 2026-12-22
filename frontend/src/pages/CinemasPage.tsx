@@ -5,10 +5,11 @@ import { MapPin, Building2, Clock, Film, Calendar, Loader2, ArrowRight } from 'l
 import Navbar from '../components/layout/Navbar';
 import Footer from '../components/layout/Footer';
 import AmbientEffects from '../components/effects/AmbientEffects';
+import ErrorState from '../components/ui/ErrorState';
 import { getCinemas, getShowtimes } from '../api/catalog';
 import { CinemaOut, ShowtimeOut } from '../types/movie';
 import { getCinemaDate, formatDayChip, formatDayHeading } from '../utils/showtimes';
-import { formatCurrencyVND, formatTime } from '../utils/formatters';
+import { formatCurrencyVND, formatHallName, formatTime } from '../utils/formatters';
 import { useBookingStore } from '../store/bookingStore';
 
 export const CinemasPage: React.FC = () => {
@@ -18,12 +19,22 @@ export const CinemasPage: React.FC = () => {
   const [selectedCinemaId, setSelectedCinemaId] = useState<string>('all');
   const [selectedDate, setSelectedDate] = useState<string>('all');
 
-  const { data: cinemas = [], isLoading: isCinemasLoading } = useQuery<CinemaOut[]>({
+  const {
+    data: cinemas = [],
+    isLoading: isCinemasLoading,
+    isError: isCinemasError,
+    refetch: refetchCinemas,
+  } = useQuery<CinemaOut[]>({
     queryKey: ['public-cinemas'],
     queryFn: getCinemas,
   });
 
-  const { data: showtimes = [], isLoading: isShowtimesLoading } = useQuery<ShowtimeOut[]>({
+  const {
+    data: showtimes = [],
+    isLoading: isShowtimesLoading,
+    isError: isShowtimesError,
+    refetch: refetchShowtimes,
+  } = useQuery<ShowtimeOut[]>({
     queryKey: ['public-showtimes', selectedCinemaId],
     queryFn: () =>
       getShowtimes({
@@ -93,7 +104,7 @@ export const CinemasPage: React.FC = () => {
       id: st.id,
       movieTitle: st.movie_title,
       cinemaName: st.cinema_name,
-      hallName: st.hall_name,
+      hallName: formatHallName(st.hall_name),
       startAt: st.start_at,
       basePrice: Number(st.base_price),
     });
@@ -101,6 +112,7 @@ export const CinemasPage: React.FC = () => {
   };
 
   const isLoading = isCinemasLoading || isShowtimesLoading;
+  const isError = isCinemasError || isShowtimesError;
 
   return (
     <div className="relative min-h-screen bg-transparent text-cinema-text flex flex-col overflow-x-clip">
@@ -129,7 +141,10 @@ export const CinemasPage: React.FC = () => {
               </p>
             </div>
             <div className="text-sm text-cinema-muted">
-              Đang hoạt động: <strong className="text-white">{cinemas.length} cụm rạp</strong>
+              Đang hoạt động:{' '}
+              <strong className="text-white">
+                {isCinemasError ? '—' : `${cinemas.length} cụm rạp`}
+              </strong>
             </div>
           </div>
         </section>
@@ -200,6 +215,14 @@ export const CinemasPage: React.FC = () => {
             <Loader2 className="h-6 w-6 animate-spin text-brand mr-2.5" />
             <span className="text-sm text-cinema-muted">Đang tải danh sách rạp và lịch chiếu...</span>
           </div>
+        ) : isError ? (
+          <ErrorState
+            message="Không thể tải danh sách rạp và lịch chiếu. Vui lòng thử lại."
+            onRetry={() => {
+              void refetchCinemas();
+              void refetchShowtimes();
+            }}
+          />
         ) : groupedByCinema.length === 0 ? (
           <div className="rounded-2xl border border-cinema-border bg-cinema-surface/80 p-10 text-center space-y-3">
             <Film className="mx-auto h-10 w-10 text-cinema-subtle" />
@@ -229,7 +252,7 @@ export const CinemasPage: React.FC = () => {
                       {cinema.address}
                     </p>
                   </div>
-                  <span className="self-start rounded-full border border-emerald-500/35 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-300">
+                  <span className="self-start whitespace-nowrap shrink-0 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-300">
                     Đang mở cửa
                   </span>
                 </div>
@@ -276,7 +299,7 @@ export const CinemasPage: React.FC = () => {
                                   {formatTime(slot.start_at)}
                                 </span>
                                 <span className="rounded bg-black/35 px-1.5 py-0.5 text-[10px] font-semibold text-cinema-muted">
-                                  {slot.hall_name}
+                                  {formatHallName(slot.hall_name)}
                                 </span>
                               </div>
                               <div className="mt-1 flex items-center gap-2 text-[11px] text-cinema-muted">
