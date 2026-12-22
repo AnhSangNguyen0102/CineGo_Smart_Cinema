@@ -1,0 +1,36 @@
+﻿"BUG-UC02.1-01"	"Lỗi TypeError và không hiển thị thông báo lỗi khi nhập reset token ngắn hơn 32 ký tự tại trang Đặt lại mật khẩu (/reset-password)"	"Bước tái hiện:
+1. Mở trang http://localhost:3000/reset-password.
+2. Nhập mã đặt lại ngắn 'INVALID_TOKEN_123' (17 ký tự), mật khẩu mới và xác nhận 'ValidPass123'.
+3. Bấm 'Đặt lại mật khẩu'.
+Kết quả mong đợi: Từ chối đặt lại mật khẩu và hiển thị thông báo lỗi rõ ràng trên giao diện, không phát sinh lỗi console.
+Kết quả thực tế: Backend trả HTTP 422 với payload detail dạng mảng Pydantic. Do ResetPasswordPage.tsx gọi detail.toLowerCase() trực tiếp lên mảng, trình duyệt ném 'Uncaught (in promise) TypeError: detail.toLowerCase is not a function' và không hiển thị thông báo lỗi nào trên UI."	"UC-02.1"	"Medium"	"Sang"	"22/12/2026"	"Open"	"Case ID: UC02.1-UI03. Nguyên nhân: frontend/src/pages/ResetPasswordPage.tsx:71-72 đọc thẳng err?.response?.data?.detail thay vì chuỗi đã chuẩn hóa. Đã vá mã nguồn theo TASKS.md (Task 1), chờ re-test UI để chuyển Closed."
+"BUG-UC10-01"	"Trang Soát vé (/staff/check-in) thiếu bộ chọn suất chiếu đang hoạt động để chặn vé sai suất trước khi check-in"	"Bước tái hiện:
+1. Đăng nhập tài khoản Staff (staff@cinego.vn) -> hệ thống chuyển tới /staff/check-in.
+2. Quan sát giao diện trước khi nhập/quét mã vé D5 hoặc D6 (suất chiếu ngày 23/12/2026 10:00).
+3. Nhập mã vé và bấm 'Soát vé'.
+Kết quả mong đợi: Có dropdown chọn suất chiếu đang hoạt động (gửi showtime_id vào POST /staff/check-in) để từ chối vé thuộc suất chiếu khác theo nhánh thay thế UC-10 AF 14.2.2.3.
+Kết quả thực tế: Giao diện không có bộ chọn suất chiếu (0 combobox); vé D5/D6 của suất ngày mai vẫn được cho vào ngay kèm cảnh báo mềm 'Suất chiếu còn 33 giờ nữa mới bắt đầu, hãy kiểm tra khách có vào đúng giờ không.'"	"UC-10"	"Medium"	"Sang"	"22/12/2026"	"Open"	"Case ID: UC10-UI04. Nguyên nhân: frontend/src/pages/StaffCheckInPage.tsx và frontend/src/api/staff.ts chưa tích hợp GET /staff/showtimes và tham số showtime_id. Đã vá mã nguồn theo TASKS.md (Task 4), chờ re-test UI để chuyển Closed."
+"BUG-UC11.1-01"	"Crash trắng màn hình (React error) khi API trả lỗi validation 422 cho thời lượng số thập phân tại Quản lý Phim (/admin/movies)"	"Bước tái hiện:
+1. Đăng nhập Admin -> mở /admin/movies.
+2. Bấm 'Thêm phim mới', nhập tên 'Phim Lỗi 422', thời lượng '120.5'.
+3. Bấm 'Tạo phim'.
+Kết quả mong đợi: Giữ nguyên modal và hiển thị thông báo lỗi validation thời lượng phải là số nguyên từ 1 đến 600 phút.
+Kết quả thực tế: Backend trả HTTP 422 với payload detail dạng mảng object ([{type, loc, msg, input}]). Do AdminMoviesPage.tsx gán thẳng mảng object vào formError và render trực tiếp trong <span>{formError}</span>, React văng lỗi 'Uncaught Error: Objects are not valid as a React child' khiến toàn bộ trang crash trắng tinh."	"UC-11.1"	"High"	"Sang"	"22/12/2026"	"Open"	"Case ID: UC11.1-UI03. Nguyên nhân: frontend/src/pages/admin/AdminMoviesPage.tsx:82,112 thiếu kiểm tra Number.isInteger(duration) và render thẳng err?.response?.data?.detail. Đã vá mã nguồn theo TASKS.md (Task 1), chờ re-test UI để chuyển Closed."
+"BUG-UC11.2-01"	"Thông báo lỗi validation và HTTP 409 khi tạo/sửa rạp và phòng chiếu bị ẩn phía sau lớp nền mờ của modal (/admin/cinemas)"	"Bước tái hiện:
+1. Đăng nhập Admin -> mở /admin/cinemas.
+2. Bấm 'Thêm cụm rạp', để trống tên/địa chỉ -> bấm 'Lưu'.
+3. Hoặc tạo phòng trùng tên 'Hall IMAX Test 2', đặt '[DEMO] CineGo Landmark 81' sang inactive, hoặc thu hẹp số cột 'Hall 1' (10 → 4) khi có vé bán.
+Kết quả mong đợi: Thông báo lỗi hiển thị rõ ràng ngay bên trong modal đang mở.
+Kết quả thực tế: Cả 4 thao tác đều bị chặn đúng nhưng không có thông báo lỗi nào bên trong modal; toàn bộ banner lỗi ('Tên rạp và địa chỉ không được để trống.', 'A hall with this name already exists in the cinema', 'Cancel upcoming showtimes before deactivating this cinema', 'Cannot shrink the hall layout while an affected seat has an active hold or ticket') render ở đầu trang chính phía sau backdrop mờ."	"UC-11.2"	"High"	"Sang"	"22/12/2026"	"Open"	"Case ID: UC11.2-UI03, UC11.2-UI04. Nguyên nhân: frontend/src/pages/admin/AdminCinemasPage.tsx dùng chung state actionError ở ngoài modal thay vì tách cinemaError/hallError hiển thị trong AdminModal. Đã vá mã nguồn theo TASKS.md (Task 2), chờ re-test UI để chuyển Closed."
+"BUG-UC11.3-01"	"Crash trắng màn hình (React error) khi API trả lỗi validation 422 cho giá vé cơ bản âm tại Quản lý Suất chiếu (/admin/showtimes)"	"Bước tái hiện:
+1. Đăng nhập Admin -> mở /admin/showtimes.
+2. Bấm 'Tạo suất chiếu', chọn phim và phòng hợp lệ, khung giờ không trùng (28/12/2026 19h00 → 21h40).
+3. Nhập giá vé cơ bản '-50000' -> bấm 'Lưu suất chiếu'.
+Kết quả mong đợi: Giữ nguyên modal và hiển thị thông báo lỗi giá vé cơ bản phải lớn hơn hoặc bằng 0.
+Kết quả thực tế: Backend trả HTTP 422 với payload detail dạng mảng object ([{type, loc, msg, input, ctx}]). Do AdminShowtimesPage.tsx gán thẳng mảng object vào formError và render trong <span>{formError}</span>, React văng lỗi 'Uncaught Error: Objects are not valid as a React child' khiến toàn bộ trang crash trắng tinh."	"UC-11.3"	"High"	"Sang"	"22/12/2026"	"Open"	"Case ID: UC11.3-UI02. Nguyên nhân: frontend/src/pages/admin/AdminShowtimesPage.tsx:200,216 thiếu chặn price < 0 phía FE và render thẳng err?.response?.data?.detail. Đã vá mã nguồn theo TASKS.md (Task 1), chờ re-test UI để chuyển Closed."
+"BUG-UC11.3-02"	"Hủy suất chiếu đã có vé bán thất bại im lặng (HTTP 409), không hiển thị lỗi và modal xác nhận bị kẹt mở (/admin/showtimes)"	"Bước tái hiện:
+1. Đăng nhập Admin -> mở /admin/showtimes.
+2. Chọn suất chiếu Avengers: Doomsday tại '[DEMO] CineGo Landmark 81 · Hall 1' (đã bán 2 / 55 ghế).
+3. Bấm 'Hủy suất' -> bấm 'Xác nhận hủy'.
+Kết quả mong đợi: Hiển thị thông báo lỗi rõ ràng từ server (HTTP 409: không thể hủy suất chiếu đã phát hành vé).
+Kết quả thực tế: Thao tác thất bại im lặng, không hiển thị bất kỳ thông báo lỗi nào trong modal hay trên trang chính, và modal 'Xác nhận hủy suất chiếu' bị kẹt mở."	"UC-11.3"	"High"	"Sang"	"22/12/2026"	"Open"	"Case ID: UC11.3-UI04. Nguyên nhân: frontend/src/pages/admin/AdminShowtimesPage.tsx:219-225 — cancelMutation thiếu handler onError và modal xác nhận hủy thiếu vùng hiển thị lỗi. Đã vá mã nguồn theo TASKS.md (Task 3), chờ re-test UI để chuyển Closed."

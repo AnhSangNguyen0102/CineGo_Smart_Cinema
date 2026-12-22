@@ -50,10 +50,10 @@ Khu admin, hồ sơ và quên mật khẩu đã vào `main` qua PR #8. Các nhá
 
 ## Việc cần lưu ý
 
-- Phim có `backdrop_url`, `release_date`, `vote_average` (migration `002`, import TMDB `--refresh-existing`). Chưa có định dạng chiếu (IMAX/2D).
+- Phim có `backdrop_url`, `release_date`, `vote_average` (đã gộp vào file duy nhất `backend/db/schema.sql`, import TMDB `--refresh-existing`). Chưa có định dạng chiếu (IMAX/2D).
 - Suất chiếu demo tạo tới 31/12/2026; dùng `python -m app.seed_demo --until YYYY-MM-DD` để kéo dài.
 - Gói `msw` vẫn còn trong `frontend/package.json` nhưng không còn được dùng.
-- `backend/.env.example` đã bị xoá ở commit `776c9a4`; nên bổ sung lại bản mẫu sạch (không có URL Supabase cố định) hoặc cập nhật hướng dẫn cài đặt trong `README.md` và `backend/README.md`.
+- `backend/.env.example` đã bị xoá ở commit `776c9a4`; hướng dẫn cài đặt trong `README.md` và `backend/README.md` đã được cập nhật để tạo `backend/.env` trực tiếp từ mẫu cấu hình sạch.
 
 ## Đề xuất bước tiếp theo
 
