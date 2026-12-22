@@ -95,6 +95,8 @@ export const LoginPage: React.FC = () => {
       // Map backend error messages to friendly UI messages
       if (message.includes('Invalid email or password')) {
         setServerError('Email hoặc mật khẩu không đúng.');
+      } else if (message === 'Account locked by administrator') {
+        setServerError('Tài khoản đã bị khóa. Vui lòng liên hệ quản trị viên để được hỗ trợ.');
       } else if (message.includes('Too many failed attempts')) {
         setServerError(
           'Tài khoản tạm khoá do đăng nhập sai 5 lần liên tiếp. Vui lòng thử lại sau 15 phút.'

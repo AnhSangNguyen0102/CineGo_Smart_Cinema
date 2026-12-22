@@ -20,6 +20,7 @@ import {
   SmartSeatResponse,
 } from '../api/booking';
 import { useBookingStore, SelectedSeat } from '../store/bookingStore';
+import { formatGenre, formatLanguage } from '../types/movie';
 import { formatCurrencyVND, formatDate, formatHallName, formatTime } from '../utils/formatters';
 import { cn } from '../utils/cn';
 
@@ -41,6 +42,7 @@ export const SeatSelectionPage: React.FC = () => {
     selectedSeats,
     holdIds,
     toggleSeat,
+    setShowtime,
     setSelectedSeats,
     setHolds,
   } = useBookingStore();
@@ -49,32 +51,19 @@ export const SeatSelectionPage: React.FC = () => {
   const [isHolding, setIsHolding] = useState(false);
   const [holdError, setHoldError] = useState<string | null>(null);
 
-  // If returning to seat selection with active holdIds for this showtime (e.g. Back from checkout),
-  // release them ONCE on mount to prevent self-conflict.
-  // It reads holdIds from store at mount time and will NOT run again when holdIds changes during the session.
-  // CRITICAL: Must NEVER release holds or clear holdIds on unmount when user proceeds to /checkout.
-  const cleanedUpOldHoldsRef = useRef(false);
-
+  // Release previous holds only on entry to a seat route, never when new holds arrive.
   useEffect(() => {
-    if (cleanedUpOldHoldsRef.current) return;
-    cleanedUpOldHoldsRef.current = true;
-
-    const initialStore = useBookingStore.getState();
-    if (initialStore.showtime?.id === showtimeId) {
-      if (initialStore.holdIds && initialStore.holdIds.length > 0) {
-        const idsToRelease = [...initialStore.holdIds];
-        initialStore.clearHolds();
-        Promise.allSettled(idsToRelease.map((id) => releaseHold(id))).then(() => {
-          queryClient.invalidateQueries({ queryKey: ['seat-map', showtimeId] });
-        });
-      }
-    } else if (initialStore.showtime && initialStore.showtime.id !== showtimeId) {
-      // Different showtime in store: release any holds and reset store to avoid carrying over old seats/prices
-      if (initialStore.holdIds && initialStore.holdIds.length > 0) {
-        const idsToRelease = [...initialStore.holdIds];
-        Promise.allSettled(idsToRelease.map((id) => releaseHold(id)));
-      }
-      initialStore.reset();
+    const booking = useBookingStore.getState();
+    const sameShowtime = booking.showtime?.id === showtimeId;
+    if (!sameShowtime) {
+      booking.reset();
+    } else if (booking.holdIds.length) {
+      booking.clearHolds();
+    }
+    if (booking.holdIds.length) {
+      Promise.allSettled(booking.holdIds.map((id) => releaseHold(id))).then(() => {
+        if (sameShowtime) queryClient.invalidateQueries({ queryKey: ['seat-map', showtimeId] });
+      });
     }
   }, [showtimeId, queryClient]);
 
@@ -109,6 +98,27 @@ export const SeatSelectionPage: React.FC = () => {
     enabled: Boolean(showtimeId),
     staleTime: 10 * 1000,
   });
+
+  // Direct links bypass ShowtimePicker. setShowtime clears seats and holds,
+  // so never call it again for the same showtime on live seat-map refreshes.
+  const summary = seatMapData?.showtime_id === showtimeId ? seatMapData?.showtime : undefined;
+  const hasShowtime = !!showtimeId && showtime?.id === showtimeId;
+  useEffect(() => {
+    if (!showtimeId || hasShowtime || !summary) return;
+    setShowtime({
+      id: showtimeId,
+      movieTitle: summary.movie_title,
+      cinemaName: summary.cinema_name,
+      hallName: formatHallName(summary.hall_name),
+      startAt: summary.start_at,
+      basePrice: Number(summary.base_price),
+      ageRating: summary.age_rating,
+      posterUrl: summary.poster_url,
+      durationMinutes: summary.duration_minutes,
+      genreLabel: formatGenre(summary.genre),
+      language: summary.language ? formatLanguage(summary.language) : null,
+    });
+  }, [showtimeId, hasShowtime, summary, setShowtime]);
 
   // Group and sort seats by row_label and seat_number
   const seatGrid = useMemo(() => {
@@ -359,7 +369,7 @@ export const SeatSelectionPage: React.FC = () => {
 
   // Handle Proceed / Hold Seats
   const handleProceed = async () => {
-    if (!showtimeId || selectedSeats.length === 0) return;
+    if (!showtimeId || !hasShowtime || selectedSeats.length === 0) return;
     setIsHolding(true);
     setHoldError(null);
 
@@ -485,7 +495,7 @@ export const SeatSelectionPage: React.FC = () => {
                 <button
                   key={count}
                   type="button"
-                  disabled={quickPickCount !== null || isLoading}
+                  disabled={quickPickCount !== null || !hasShowtime || isLoading}
                   onClick={() => handleRequestSmartSeat(count)}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/15 text-xs font-semibold text-slate-200 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
@@ -496,6 +506,7 @@ export const SeatSelectionPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setIsSmartSeatOpen(true)}
+                disabled={!hasShowtime || isLoading}
                 className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/15 text-xs font-semibold text-slate-200 transition-colors cursor-pointer"
               >
                 Nhóm…
@@ -543,11 +554,13 @@ export const SeatSelectionPage: React.FC = () => {
             <Loader2 className="w-8 h-8 text-brand animate-spin" />
             <p className="text-sm text-cinema-muted">Đang tải sơ đồ ghế...</p>
           </div>
-        ) : isError ? (
+        ) : isError || (!hasShowtime && !summary) ? (
           <div className="flex-1 flex items-center justify-center min-h-[360px]">
             <ErrorState
               title="Không thể tải sơ đồ ghế"
-              message="Đã có lỗi xảy ra khi kết nối tới máy chủ. Vui lòng thử lại."
+              message={isError
+                ? 'Đã có lỗi xảy ra khi kết nối tới máy chủ. Vui lòng thử lại.'
+                : 'Thiếu thông tin suất chiếu. Vui lòng tải lại hoặc chọn suất từ trang phim.'}
               retryText="Tải lại"
               onRetry={() => refetch()}
             />
@@ -647,7 +660,7 @@ export const SeatSelectionPage: React.FC = () => {
 
             <button
               type="button"
-              disabled={selectedSeats.length === 0 || isHolding}
+              disabled={!hasShowtime || selectedSeats.length === 0 || isHolding}
               onClick={handleProceed}
               className="w-full sm:w-auto shrink-0 inline-flex items-center justify-center gap-2 px-6 py-3 min-h-[46px] rounded-xl bg-brand hover:bg-brand-600 text-white font-bold text-sm uppercase tracking-wide shadow-lg shadow-brand/30 hover:shadow-brand/50 transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
             >

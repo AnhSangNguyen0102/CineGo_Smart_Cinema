@@ -164,8 +164,22 @@ class SeatOut(BaseModel):
     status: Literal["available", "held", "sold"]
 
 
+class SeatMapShowtime(BaseModel):
+    movie_title: str
+    cinema_name: str
+    hall_name: str
+    start_at: datetime
+    base_price: Decimal
+    language: str | None
+    age_rating: str | None
+    poster_url: str | None
+    duration_minutes: int
+    genre: str | None
+
+
 class SeatMapOut(BaseModel):
     showtime_id: uuid.UUID
+    showtime: SeatMapShowtime
     hold_expires_in_minutes: int
     seats: list[SeatOut]
 

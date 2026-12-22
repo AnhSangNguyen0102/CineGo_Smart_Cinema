@@ -22,7 +22,7 @@ Registration accepts only customer data; role values from a client are not accep
 | Method & path | Permission | Request | Success |
 |---|---|---|---|
 | `POST /auth/register` | Guest | `{ "full_name", "email", "phone?", "password", "password_confirmation" }` | `201 UserPublic`; password must be at least 8 characters |
-| `POST /auth/login` | Guest | `{ "email", "password" }` | `200 { access_token, token_type, expires_in, user }` |
+| `POST /auth/login` | Guest | `{ "email", "password" }` | `200 { access_token, token_type, expires_in, user }`. An administrator-locked account returns `401` with detail `Account locked by administrator` only when the password is correct. A temporary lockout returns `429`. |
 | `POST /auth/logout` | Any authenticated role | No body | `204`; revokes this bearer session |
 | `GET /auth/me` | Any authenticated role | — | `200 UserPublic` |
 | `PATCH /auth/me` | Any authenticated role | `{ "full_name?", "phone?", "current_password?", "new_password?" }` | `200 UserPublic`; current password required to change password |
@@ -38,7 +38,7 @@ Registration accepts only customer data; role values from a client are not accep
 | `GET /movies/{movie_id}` | Guest | Movie detail, including synopsis, cast, director, rating and media URLs |
 | `GET /cinemas` | Guest | Active cinemas |
 | `GET /showtimes?movie_id=&cinema_id=&date=` | Guest | Future scheduled showtimes with current available seat counts |
-| `GET /showtimes/{showtime_id}/seats` | Guest | Seat map with `available`, `held` or `sold` state and server price (`base_price + seat.price_modifier`) |
+| `GET /showtimes/{showtime_id}/seats` | Guest | Includes a `showtime` summary (movie, cinema, hall, start time, language and base price) for direct booking links. Seats include `available`, `held` or `sold` state and server price (`base_price + seat.price_modifier`). |
 | `GET /food` | Guest | Active in-stock menu and prices |
 | `GET /vouchers` | Guest | Active vouchers whose start/end window includes now, for the offers page |
 | `POST /showtimes/{showtime_id}/seat-holds` | Customer | `{ "seat_ids": ["uuid", ...] }`; atomically holds up to configured maximum for five minutes |

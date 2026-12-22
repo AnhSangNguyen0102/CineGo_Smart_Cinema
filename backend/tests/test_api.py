@@ -134,6 +134,33 @@ def test_admin_access_is_role_gated() -> None:
         assert dashboard.json()["paid_orders"] == 0
 
 
+def test_admin_lock_is_reported_only_after_password_verification() -> None:
+    admin = {"email": "lock-admin@example.com", "password": "AdminPass123"}
+    customer = {"email": "locked@example.com", "password": "CustomerPass123"}
+    with SessionLocal() as db:
+        db.add(User(full_name="Admin", email=admin["email"], password_hash=hash_password(admin["password"]), role="admin"))
+        user = User(full_name="Customer", email=customer["email"], password_hash=hash_password(customer["password"]))
+        db.add(user)
+        db.commit()
+        user_url = f"/api/v1/admin/users/{user.id}"
+
+    with TestClient(app) as client:
+        login_url = "/api/v1/auth/login"
+        token = client.post(login_url, json=admin).json()["access_token"]
+        headers = {"Authorization": f"Bearer {token}"}
+        assert client.patch(user_url, headers=headers, json={"status": "locked"}).status_code == 200
+
+        wrong = client.post(login_url, json={**customer, "password": "WrongPass123"})
+        assert wrong.status_code == 401
+        assert wrong.json() == {"detail": "Invalid email or password"}
+        locked = client.post(login_url, json=customer)
+        assert locked.status_code == 401
+        assert locked.json() == {"detail": "Account locked by administrator"}
+
+        assert client.patch(user_url, headers=headers, json={"status": "active"}).status_code == 200
+        assert client.post(login_url, json=customer).status_code == 200
+
+
 def test_registration_requires_matching_strong_password() -> None:
     try:
         RegisterRequest(
@@ -675,6 +702,17 @@ def test_catalog_language_vouchers_smart_seat_staff_checkin_and_admin_crud() -> 
         assert any(m["title"] == "Lang Film VI" for m in vi_movies)
         assert all(m["language"] == "vi" for m in vi_movies)
         assert any(v["code"] == promo_code for v in client.get("/api/v1/vouchers").json())
+
+        # Direct seat links need the booking summary without a prior movie lookup.
+        seat_map = client.get(f"/api/v1/showtimes/{st_future_id}/seats").json()
+        assert seat_map["showtime_id"] == st_future_id
+        summary = seat_map["showtime"]
+        assert summary["movie_title"] == "Lang Film VI"
+        assert summary["cinema_name"] == "Cine Test"
+        assert summary["hall_name"] == "Hall X"
+        assert datetime.fromisoformat(summary["start_at"]) == now + timedelta(hours=3)
+        assert Decimal(summary["base_price"]) == Decimal("90000")
+        assert summary["duration_minutes"] == 110
 
         # Smart seat: requesting 2 seats in a 5-seat row avoids leaving A1/A5 orphaned
         ss = client.post(
