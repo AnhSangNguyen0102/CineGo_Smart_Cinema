@@ -14,6 +14,7 @@ import {
   AdminShowtime,
 } from '../../api/admin';
 import { formatCurrencyVND, formatVietnamDateTime } from '../../utils/formatters';
+import { extractApiErrorMessage } from '../../utils/errors';
 
 const HOURS = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'));
 const MINUTES = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'));
@@ -85,6 +86,7 @@ export const AdminShowtimesPage: React.FC = () => {
   const [language, setLanguage] = useState('English');
   const [formError, setFormError] = useState<string | null>(null);
   const [confirmCancel, setConfirmCancel] = useState<AdminShowtime | null>(null);
+  const [cancelError, setCancelError] = useState<string | null>(null);
 
   const { data: moviesData } = useQuery({
     queryKey: ['admin-movies-showtime'],
@@ -192,12 +194,17 @@ export const AdminShowtimesPage: React.FC = () => {
         );
       }
 
+      const price = Number(basePrice);
+      if (!Number.isFinite(price) || price < 0) {
+        throw new Error('Giá vé cơ bản phải lớn hơn hoặc bằng 0.');
+      }
+
       const payload = {
         movie_id: movieId,
         hall_id: hallId,
         start_at: startIso,
         end_at: endIso,
-        base_price: Number(basePrice) || 0,
+        base_price: price,
         language: language.trim() || null,
       };
 
@@ -212,15 +219,25 @@ export const AdminShowtimesPage: React.FC = () => {
       setModalOpen(false);
       setFormError(null);
     },
-    onError: (err: any) =>
-      setFormError(err?.response?.data?.detail || err?.message || 'Không thể lưu suất chiếu.'),
+    onError: (err: unknown) =>
+      setFormError(extractApiErrorMessage(err, 'Không thể lưu suất chiếu.')),
   });
 
   const cancelMutation = useMutation({
     mutationFn: (id: string) => cancelAdminShowtime(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin-showtimes'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] });
+      setCancelError(null);
       setConfirmCancel(null);
+    },
+    onError: (err: unknown) => {
+      const msg = extractApiErrorMessage(err, 'Không thể hủy suất chiếu này.');
+      if (msg.toLowerCase().includes('issued tickets')) {
+        setCancelError('Không thể hủy suất chiếu đã có vé phát hành.');
+      } else {
+        setCancelError(msg);
+      }
     },
   });
 
@@ -351,7 +368,10 @@ export const AdminShowtimesPage: React.FC = () => {
                       {st.status === 'scheduled' && (
                         <button
                           type="button"
-                          onClick={() => setConfirmCancel(st)}
+                          onClick={() => {
+                            setCancelError(null);
+                            setConfirmCancel(st);
+                          }}
                           className="inline-flex items-center gap-1 rounded-btn border border-red-500/40 bg-red-500/10 px-3 py-1.5 text-xs font-semibold text-red-300 hover:bg-red-500/20"
                         >
                           <XCircle className="h-3.5 w-3.5" />
@@ -591,7 +611,10 @@ export const AdminShowtimesPage: React.FC = () => {
       {/* Cancel Confirm */}
       <AdminModal
         isOpen={Boolean(confirmCancel)}
-        onClose={() => setConfirmCancel(null)}
+        onClose={() => {
+          setConfirmCancel(null);
+          setCancelError(null);
+        }}
         title="Xác nhận hủy suất chiếu"
         maxWidthClass="max-w-md"
         footer={
@@ -599,7 +622,10 @@ export const AdminShowtimesPage: React.FC = () => {
             <>
               <button
                 type="button"
-                onClick={() => setConfirmCancel(null)}
+                onClick={() => {
+                  setConfirmCancel(null);
+                  setCancelError(null);
+                }}
                 className="rounded-btn border border-cinema-border px-4 py-2 text-xs font-bold text-cinema-muted hover:text-white"
               >
                 Đóng
@@ -616,6 +642,12 @@ export const AdminShowtimesPage: React.FC = () => {
           )
         }
       >
+        {cancelError && (
+          <div className="flex items-center gap-2 rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-200">
+            <AlertCircle className="h-4 w-4 text-red-400 shrink-0" />
+            <span>{cancelError}</span>
+          </div>
+        )}
         {confirmCancel && (
           <p className="text-sm text-cinema-muted">
             Hủy suất chiếu <strong className="text-white">{confirmCancel.movie_title}</strong> lúc{' '}

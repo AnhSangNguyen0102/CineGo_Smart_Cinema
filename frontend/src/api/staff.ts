@@ -1,4 +1,5 @@
 import apiClient from './client';
+import { ShowtimeOut } from '../types/movie';
 
 export interface CheckInResult {
   result: 'checked_in' | 'already_used';
@@ -13,13 +14,25 @@ export interface CheckInResult {
 }
 
 /** A scanned QR holds a long signed token; anything shorter is treated as a typed ticket code. */
-export function toCheckInPayload(input: string): { qr_token: string } | { ticket_code: string } {
+export function toCheckInPayload(
+  input: string,
+  showtimeId?: string
+): ({ qr_token: string } | { ticket_code: string }) & { showtime_id?: string } {
   const value = input.trim();
-  return value.length >= 50 ? { qr_token: value } : { ticket_code: value.toUpperCase() };
+  const base = value.length >= 50 ? { qr_token: value } : { ticket_code: value.toUpperCase() };
+  return showtimeId ? { ...base, showtime_id: showtimeId } : base;
 }
 
-export async function checkInTicket(input: string): Promise<CheckInResult> {
-  const { data } = await apiClient.post<CheckInResult>('/staff/check-in', toCheckInPayload(input));
+export async function listStaffShowtimes(): Promise<ShowtimeOut[]> {
+  const { data } = await apiClient.get<ShowtimeOut[]>('/staff/showtimes');
+  return data || [];
+}
+
+export async function checkInTicket(input: string, showtimeId?: string): Promise<CheckInResult> {
+  const { data } = await apiClient.post<CheckInResult>(
+    '/staff/check-in',
+    toCheckInPayload(input, showtimeId)
+  );
   return data;
 }
 

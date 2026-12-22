@@ -1,7 +1,7 @@
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 CREATE EXTENSION IF NOT EXISTS btree_gist;
 
-CREATE TABLE users (
+CREATE TABLE IF NOT EXISTS users (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     full_name varchar(120) NOT NULL,
     email varchar(320) NOT NULL UNIQUE,
@@ -14,28 +14,28 @@ CREATE TABLE users (
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX ix_users_email ON users (email);
+CREATE INDEX IF NOT EXISTS ix_users_email ON users (email);
 
-CREATE TABLE auth_sessions (
+CREATE TABLE IF NOT EXISTS auth_sessions (
     id uuid PRIMARY KEY,
     user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     expires_at timestamptz NOT NULL,
     revoked_at timestamptz,
     created_at timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX ix_auth_sessions_user_id ON auth_sessions (user_id);
-CREATE INDEX ix_auth_sessions_expires_at ON auth_sessions (expires_at);
+CREATE INDEX IF NOT EXISTS ix_auth_sessions_user_id ON auth_sessions (user_id);
+CREATE INDEX IF NOT EXISTS ix_auth_sessions_expires_at ON auth_sessions (expires_at);
 
-CREATE TABLE websocket_tickets (
+CREATE TABLE IF NOT EXISTS websocket_tickets (
     token_hash char(64) PRIMARY KEY,
     user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     expires_at timestamptz NOT NULL,
     consumed_at timestamptz
 );
-CREATE INDEX ix_websocket_tickets_user_id ON websocket_tickets (user_id);
-CREATE INDEX ix_websocket_tickets_expires_at ON websocket_tickets (expires_at);
+CREATE INDEX IF NOT EXISTS ix_websocket_tickets_user_id ON websocket_tickets (user_id);
+CREATE INDEX IF NOT EXISTS ix_websocket_tickets_expires_at ON websocket_tickets (expires_at);
 
-CREATE TABLE movies (
+CREATE TABLE IF NOT EXISTS movies (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     tmdb_id bigint UNIQUE,
     title varchar(240) NOT NULL,
@@ -54,11 +54,32 @@ CREATE TABLE movies (
     status varchar(20) NOT NULL DEFAULT 'coming_soon' CHECK (status IN ('now_showing', 'coming_soon', 'inactive')),
     created_at timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX ix_movies_title ON movies (title);
-CREATE INDEX ix_movies_genre ON movies (genre);
-CREATE INDEX ix_movies_status ON movies (status);
+CREATE INDEX IF NOT EXISTS ix_movies_title ON movies (title);
+CREATE INDEX IF NOT EXISTS ix_movies_genre ON movies (genre);
+CREATE INDEX IF NOT EXISTS ix_movies_status ON movies (status);
 
-CREATE TABLE casts (
+-- Additive columns for existing databases created before TMDB support (safe no-op on fresh DBs).
+ALTER TABLE movies
+    ADD COLUMN IF NOT EXISTS tmdb_id bigint,
+    ADD COLUMN IF NOT EXISTS backdrop_url varchar(2048),
+    ADD COLUMN IF NOT EXISTS release_date date,
+    ADD COLUMN IF NOT EXISTS vote_average double precision
+        CHECK (vote_average IS NULL OR (vote_average >= 0 AND vote_average <= 10));
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'movies'::regclass AND contype = 'u' AND conname = 'movies_tmdb_id_key'
+    ) AND NOT EXISTS (
+        SELECT 1 FROM pg_indexes
+        WHERE tablename = 'movies' AND indexname = 'ix_movies_tmdb_id'
+    ) THEN
+        CREATE UNIQUE INDEX ix_movies_tmdb_id ON movies (tmdb_id) WHERE tmdb_id IS NOT NULL;
+    END IF;
+END $$;
+
+CREATE TABLE IF NOT EXISTS casts (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     tmdb_id bigint NOT NULL UNIQUE,
     name varchar(200) NOT NULL,
@@ -69,7 +90,7 @@ CREATE TABLE casts (
     popularity double precision
 );
 
-CREATE TABLE movie_cast (
+CREATE TABLE IF NOT EXISTS movie_cast (
     movie_id uuid NOT NULL REFERENCES movies(id) ON DELETE CASCADE,
     cast_id uuid NOT NULL REFERENCES casts(id) ON DELETE CASCADE,
     character text,
@@ -77,16 +98,16 @@ CREATE TABLE movie_cast (
     credit_id varchar(64),
     PRIMARY KEY (movie_id, cast_id)
 );
-CREATE INDEX ix_movie_cast_cast_id ON movie_cast (cast_id);
+CREATE INDEX IF NOT EXISTS ix_movie_cast_cast_id ON movie_cast (cast_id);
 
-CREATE TABLE cinemas (
+CREATE TABLE IF NOT EXISTS cinemas (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     name varchar(160) NOT NULL,
     address varchar(500) NOT NULL,
     status varchar(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive'))
 );
 
-CREATE TABLE halls (
+CREATE TABLE IF NOT EXISTS halls (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     cinema_id uuid NOT NULL REFERENCES cinemas(id) ON DELETE RESTRICT,
     name varchar(100) NOT NULL,
@@ -96,9 +117,9 @@ CREATE TABLE halls (
     status varchar(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
     UNIQUE (cinema_id, name)
 );
-CREATE INDEX ix_halls_cinema_id ON halls (cinema_id);
+CREATE INDEX IF NOT EXISTS ix_halls_cinema_id ON halls (cinema_id);
 
-CREATE TABLE seats (
+CREATE TABLE IF NOT EXISTS seats (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     hall_id uuid NOT NULL REFERENCES halls(id) ON DELETE RESTRICT,
     row_label varchar(8) NOT NULL,
@@ -108,9 +129,9 @@ CREATE TABLE seats (
     status varchar(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive')),
     UNIQUE (hall_id, row_label, seat_number)
 );
-CREATE INDEX ix_seats_hall_id ON seats (hall_id);
+CREATE INDEX IF NOT EXISTS ix_seats_hall_id ON seats (hall_id);
 
-CREATE TABLE showtimes (
+CREATE TABLE IF NOT EXISTS showtimes (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     movie_id uuid NOT NULL REFERENCES movies(id) ON DELETE RESTRICT,
     hall_id uuid NOT NULL REFERENCES halls(id) ON DELETE RESTRICT,
@@ -120,17 +141,25 @@ CREATE TABLE showtimes (
     language varchar(80),
     status varchar(16) NOT NULL DEFAULT 'scheduled' CHECK (status IN ('scheduled', 'cancelled', 'completed'))
 );
-CREATE INDEX ix_showtimes_movie_id ON showtimes (movie_id);
-CREATE INDEX ix_showtimes_hall_id ON showtimes (hall_id);
-CREATE INDEX ix_showtimes_start_at ON showtimes (start_at);
-CREATE INDEX ix_showtimes_hall_start_end ON showtimes (hall_id, start_at, end_at);
-ALTER TABLE showtimes ADD CONSTRAINT ex_showtimes_hall_no_overlap
-    EXCLUDE USING gist (
-        hall_id WITH =,
-        tstzrange(start_at, end_at, '[)') WITH &&
-    ) WHERE (status = 'scheduled');
+CREATE INDEX IF NOT EXISTS ix_showtimes_movie_id ON showtimes (movie_id);
+CREATE INDEX IF NOT EXISTS ix_showtimes_hall_id ON showtimes (hall_id);
+CREATE INDEX IF NOT EXISTS ix_showtimes_start_at ON showtimes (start_at);
+CREATE INDEX IF NOT EXISTS ix_showtimes_hall_start_end ON showtimes (hall_id, start_at, end_at);
 
-CREATE TABLE food_items (
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint WHERE conname = 'ex_showtimes_hall_no_overlap'
+    ) THEN
+        ALTER TABLE showtimes ADD CONSTRAINT ex_showtimes_hall_no_overlap
+            EXCLUDE USING gist (
+                hall_id WITH =,
+                tstzrange(start_at, end_at, '[)') WITH &&
+            ) WHERE (status = 'scheduled');
+    END IF;
+END $$;
+
+CREATE TABLE IF NOT EXISTS food_items (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     name varchar(160) NOT NULL,
     category varchar(80) NOT NULL,
@@ -140,7 +169,7 @@ CREATE TABLE food_items (
     status varchar(16) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'inactive'))
 );
 
-CREATE TABLE vouchers (
+CREATE TABLE IF NOT EXISTS vouchers (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     code varchar(40) NOT NULL UNIQUE,
     voucher_type varchar(16) NOT NULL CHECK (voucher_type IN ('fixed', 'percent')),
@@ -155,7 +184,7 @@ CREATE TABLE vouchers (
     CHECK (voucher_type != 'percent' OR value <= 100)
 );
 
-CREATE TABLE orders (
+CREATE TABLE IF NOT EXISTS orders (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     order_code varchar(24) NOT NULL UNIQUE,
     user_id uuid NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
@@ -168,11 +197,11 @@ CREATE TABLE orders (
     order_status varchar(24) NOT NULL DEFAULT 'pending_payment' CHECK (order_status IN ('pending_payment', 'confirmed', 'cancelled', 'expired')),
     created_at timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX ix_orders_user_id ON orders (user_id);
-CREATE INDEX ix_orders_showtime_id ON orders (showtime_id);
-CREATE INDEX ix_orders_created_at ON orders (created_at);
+CREATE INDEX IF NOT EXISTS ix_orders_user_id ON orders (user_id);
+CREATE INDEX IF NOT EXISTS ix_orders_showtime_id ON orders (showtime_id);
+CREATE INDEX IF NOT EXISTS ix_orders_created_at ON orders (created_at);
 
-CREATE TABLE seat_holds (
+CREATE TABLE IF NOT EXISTS seat_holds (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     showtime_id uuid NOT NULL REFERENCES showtimes(id) ON DELETE RESTRICT,
     seat_id uuid NOT NULL REFERENCES seats(id) ON DELETE RESTRICT,
@@ -182,11 +211,11 @@ CREATE TABLE seat_holds (
     released_at timestamptz,
     created_at timestamptz NOT NULL DEFAULT now()
 );
-CREATE UNIQUE INDEX uq_active_seat_hold ON seat_holds (showtime_id, seat_id) WHERE released_at IS NULL;
-CREATE INDEX ix_seat_holds_expiry ON seat_holds (expires_at) WHERE released_at IS NULL;
-CREATE INDEX ix_seat_holds_user_id ON seat_holds (user_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_active_seat_hold ON seat_holds (showtime_id, seat_id) WHERE released_at IS NULL;
+CREATE INDEX IF NOT EXISTS ix_seat_holds_expiry ON seat_holds (expires_at) WHERE released_at IS NULL;
+CREATE INDEX IF NOT EXISTS ix_seat_holds_user_id ON seat_holds (user_id);
 
-CREATE TABLE order_items (
+CREATE TABLE IF NOT EXISTS order_items (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     order_id uuid NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
     item_type varchar(16) NOT NULL CHECK (item_type IN ('food', 'combo')),
@@ -195,9 +224,9 @@ CREATE TABLE order_items (
     unit_price numeric(10,2) NOT NULL CHECK (unit_price >= 0),
     amount numeric(12,2) NOT NULL CHECK (amount >= 0)
 );
-CREATE INDEX ix_order_items_order_id ON order_items (order_id);
+CREATE INDEX IF NOT EXISTS ix_order_items_order_id ON order_items (order_id);
 
-CREATE TABLE payments (
+CREATE TABLE IF NOT EXISTS payments (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     order_id uuid NOT NULL REFERENCES orders(id) ON DELETE RESTRICT,
     idempotency_key varchar(80) NOT NULL UNIQUE,
@@ -206,9 +235,9 @@ CREATE TABLE payments (
     status varchar(16) NOT NULL CHECK (status IN ('succeeded', 'failed')),
     created_at timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX ix_payments_order_id ON payments (order_id);
+CREATE INDEX IF NOT EXISTS ix_payments_order_id ON payments (order_id);
 
-CREATE TABLE tickets (
+CREATE TABLE IF NOT EXISTS tickets (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     order_id uuid NOT NULL REFERENCES orders(id) ON DELETE RESTRICT,
     showtime_id uuid NOT NULL REFERENCES showtimes(id) ON DELETE RESTRICT,
@@ -219,10 +248,10 @@ CREATE TABLE tickets (
     created_at timestamptz NOT NULL DEFAULT now(),
     UNIQUE (showtime_id, seat_id)
 );
-CREATE INDEX ix_tickets_order_id ON tickets (order_id);
-CREATE INDEX ix_tickets_showtime_id ON tickets (showtime_id);
+CREATE INDEX IF NOT EXISTS ix_tickets_order_id ON tickets (order_id);
+CREATE INDEX IF NOT EXISTS ix_tickets_showtime_id ON tickets (showtime_id);
 
-CREATE TABLE password_reset_tokens (
+CREATE TABLE IF NOT EXISTS password_reset_tokens (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     token_hash char(64) NOT NULL UNIQUE,
@@ -230,8 +259,8 @@ CREATE TABLE password_reset_tokens (
     used_at timestamptz,
     created_at timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX ix_password_reset_tokens_user_id ON password_reset_tokens (user_id);
-CREATE INDEX ix_password_reset_tokens_expires_at ON password_reset_tokens (expires_at);
+CREATE INDEX IF NOT EXISTS ix_password_reset_tokens_user_id ON password_reset_tokens (user_id);
+CREATE INDEX IF NOT EXISTS ix_password_reset_tokens_expires_at ON password_reset_tokens (expires_at);
 
 -- The application is the only data-access layer; Supabase Data API clients receive no row policies.
 ALTER TABLE users ENABLE ROW LEVEL SECURITY;

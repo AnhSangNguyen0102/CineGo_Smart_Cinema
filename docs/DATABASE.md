@@ -1,6 +1,6 @@
 # CineGo database schema
 
-Target database: Supabase PostgreSQL. Apply [`../backend/db/schema.sql`](../backend/db/schema.sql) once to a new project before starting the API. The API does not call `create_all()` and will not mutate production schema at startup.
+Target database: Supabase PostgreSQL. Apply the single, unified, idempotent script [`../backend/db/schema.sql`](../backend/db/schema.sql) (containing all 18 tables, indexes, constraints, and RLS settings) before starting the API — it is safe to run on both fresh and existing databases. The API does not call `create_all()` and will not mutate production schema at startup.
 
 The design follows the supplied CineGo ERD and use cases: account roles, movie/cinema/hall/seat catalog, scheduled screenings, expiring seat holds, server-priced orders, simulated payments, vouchers, QR tickets, and check-in. All monetary columns use `numeric`; all persisted timestamps use `timestamptz`.
 
@@ -17,6 +17,8 @@ erDiagram
   HALLS ||--o{ SEATS : has
   HALLS ||--o{ SHOWTIMES : hosts
   MOVIES ||--o{ SHOWTIMES : screened_at
+  MOVIES ||--o{ MOVIE_CAST : credits
+  CASTS ||--o{ MOVIE_CAST : appears_in
   SHOWTIMES ||--o{ SEAT_HOLDS : reserves
   SEATS ||--o{ SEAT_HOLDS : held_as
   SHOWTIMES ||--o{ ORDERS : booked_for
@@ -60,13 +62,32 @@ erDiagram
   }
   MOVIES {
     uuid id PK
+    bigint tmdb_id UK
     string title
     string genre
     int duration_minutes
     string age_rating
+    string backdrop_url
     date release_date
     float vote_average
     string status
+  }
+  CASTS {
+    uuid id PK
+    bigint tmdb_id UK
+    string name
+    string original_name
+    string known_for_department
+    int gender
+    string profile_path
+    float popularity
+  }
+  MOVIE_CAST {
+    uuid movie_id PK, FK
+    uuid cast_id PK, FK
+    string character
+    int cast_order
+    string credit_id
   }
   SHOWTIMES {
     uuid id PK
@@ -135,6 +156,7 @@ erDiagram
 | `websocket_tickets` | One-time, 30-second credentials for WebSocket connections. The database stores only a SHA-256 hash; unlike access tokens, these short-lived tickets can be used once. |
 | `password_reset_tokens` | Hashed, single-use reset tokens with 30-minute expiry. Email delivery requires SMTP configuration. |
 | `movies` | Catalog metadata, search/filter fields and visibility status. Referenced movies are deactivated rather than hard-deleted. |
+| `casts`, `movie_cast` | Normalized TMDB cast profiles and per-movie character/credit order (`movies.casts` remains as a comma-separated text summary for backward compatibility). |
 | `cinemas`, `halls` | Cinema address and room layout dimensions. Hall names are unique inside a cinema. |
 | `seats` | Static layout positions and seat type. Availability is not a static seat attribute: it is derived per showtime from active holds and issued tickets. |
 | `showtimes` | Movie screening, hall, timezone-aware interval and base price. A PostgreSQL GiST exclusion constraint prevents overlapping scheduled screenings in one hall. |
@@ -152,4 +174,4 @@ erDiagram
 - The `showtimes` exclusion constraint requires PostgreSQL's `btree_gist` extension. The schema enables it before creating the constraint.
 - Supabase should be accessed only by this backend using a private database connection string. Do not expose Supabase service-role credentials or database credentials in the browser.
 - Row-level security is enabled for every application table, with no client-facing policies. The Supabase Data API therefore denies `anon`/`authenticated` row access; the backend's private database connection is the sole application data-access path. Do not add broad RLS policies or expose the database credentials to the frontend.
-- Schema changes are currently a versioned initial SQL script, not an automatic migration system. Create a new migration for future changes and back up before applying it.
+- All schema definitions — including the former TMDB cast (`001`) and movie metadata (`002`) migrations — are consolidated into the single idempotent [`../backend/db/schema.sql`](../backend/db/schema.sql) script (there is no separate `backend/db/migrations/` directory). Back up before applying future schema changes.

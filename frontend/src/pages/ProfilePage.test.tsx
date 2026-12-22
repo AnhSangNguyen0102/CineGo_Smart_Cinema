@@ -308,7 +308,7 @@ describe('ProfilePage validation and redirect fixes', () => {
     fireEvent.click(screen.getByRole('button', { name: /Lưu thay đổi/i }));
 
     expect(
-      await screen.findByText('body.current_password: String should have at least 8 characters')
+      await screen.findByText('current_password: String should have at least 8 characters')
     ).not.toBeNull();
   });
 

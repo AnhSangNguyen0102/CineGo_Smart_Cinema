@@ -25,6 +25,7 @@ import { updateProfile } from '../api/auth';
 import { listMyOrders, cancelOrder, OrderResponse } from '../api/orders';
 import { clearCustomerQueryCache, myOrdersQueryKey } from '../utils/customerCache';
 import { formatCurrencyVND, formatVietnamDateTime } from '../utils/formatters';
+import { extractApiErrorMessage } from '../utils/errors';
 
 const ORDER_STATUS_BADGE: Record<string, { label: string; cls: string }> = {
   confirmed: {
@@ -61,15 +62,8 @@ function isValidOptionalPhone(raw: string): boolean {
   return PHONE_PATTERN.test(cleaned) && digits.length >= 8 && digits.length <= 15;
 }
 
-function extractProfileErrorMessage(err: any, fallback: string): string {
-  const rawDetail = err?.response?.data?.detail;
-  let message = fallback;
-  if (typeof rawDetail === 'string' && rawDetail.trim()) {
-    message = rawDetail;
-  } else if (typeof err?.message === 'string' && err.message.trim()) {
-    message = err.message;
-  }
-
+function extractProfileErrorMessage(err: unknown, fallback: string): string {
+  const message = extractApiErrorMessage(err, fallback);
   if (message.includes('Current password is incorrect')) {
     return 'Mật khẩu hiện tại không đúng.';
   }

@@ -1,0 +1,5 @@
+﻿"UC-02.1 Recover Password"	"4"	"3"	"1"	"0"	"75%"	"Phát hiện BUG-UC02.1-01 (đã vá mã nguồn theo TASKS.md)"
+"UC-10 Check In Ticket"	"4"	"3"	"1"	"0"	"75%"	"Phát hiện BUG-UC10-01 (đã vá mã nguồn theo TASKS.md)"
+"UC-11.1 Manage Movies"	"4"	"3"	"1"	"0"	"75%"	"Phát hiện BUG-UC11.1-01 (đã vá mã nguồn theo TASKS.md)"
+"UC-11.2 Manage Cinemas, Rooms & Seat Layouts"	"4"	"2"	"2"	"0"	"50%"	"Phát hiện BUG-UC11.2-01 (đã vá mã nguồn theo TASKS.md)"
+"UC-11.3 Manage Showtimes"	"4"	"2"	"2"	"0"	"50%"	"Phát hiện BUG-UC11.3-01, BUG-UC11.3-02 (đã vá mã nguồn theo TASKS.md)"

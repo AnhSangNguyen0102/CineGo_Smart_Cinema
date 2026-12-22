@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import {
   BarChart3,
   DollarSign,
@@ -67,6 +67,7 @@ export const AdminDashboardPage: React.FC = () => {
         cinema_id: cinemaId || undefined,
       }),
     enabled: !dateRangeError,
+    placeholderData: keepPreviousData,
     staleTime: 0,
     refetchOnMount: 'always',
   });
@@ -181,10 +182,18 @@ export const AdminDashboardPage: React.FC = () => {
         )}
       </section>
 
-      {dateRangeError ? null : isLoading ? (
+      {isLoading ? (
         <div className="flex items-center justify-center py-20 rounded-2xl border border-cinema-border bg-cinema-surface/75">
           <Loader2 className="h-6 w-6 animate-spin text-brand mr-2.5" />
           <span className="text-sm text-cinema-muted">Đang tổng hợp số liệu thống kê...</span>
+        </div>
+      ) : dateRangeError && !dashboard ? (
+        <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-6 text-center space-y-2">
+          <AlertCircle className="mx-auto h-7 w-7 text-amber-400" />
+          <p className="text-sm font-semibold text-amber-100">{dateRangeError}</p>
+          <p className="text-xs text-amber-200/80">
+            Vui lòng điều chỉnh lại khoảng ngày để xem thống kê Dashboard.
+          </p>
         </div>
       ) : isError || !dashboard ? (
         <div className="rounded-2xl border border-red-500/40 bg-red-500/10 p-6 text-center space-y-3">

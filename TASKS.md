@@ -1,243 +1,336 @@
-# TASKS — Sửa 5 lỗi Backend & Frontend (`CineGo_Smart_Cinema`)
+# TASKS — Kế hoạch sửa toàn bộ lỗi phát hiện từ kiểm thử PA5 (`CineGo_Smart_Cinema`)
 
-> **Mục tiêu:** Tài liệu hướng dẫn chi tiết cho agent thực thi để sửa dứt điểm 5 lỗi được báo cáo sau khi tích hợp Admin Panel & các trang mới.
-> **Quy tắc chung:**
-> - Không phá vỡ các test hiện có; giữ tương thích ngược với API contract hiện hành.
-> - Sau khi sửa xong, **bắt buộc** chạy đầy đủ bộ kiểm thử ở cuối tài liệu (`pytest`, `npm run build`, `npm test -- --run`).
-> - Trên Windows sandbox, nếu `pytest` bị treo do `anyio`/`TestClient` socketpair, chạy lệnh pytest ngoài sandbox (`BypassSandbox: true`).
-
----
-
-## Tổng quan 5 Tasks
-
-| # | Mức độ | Lỗi | Khu vực ảnh hưởng |
-| :---: | :---: | :--- | :--- |
-| **1** | High | Ghế đã đặt nhưng Admin Dashboard không cập nhật số vé đã bán & tỷ lệ lấp đầy của các suất chiếu/phim | `backend/app/routers/admin.py`, `frontend/src/pages/admin/AdminDashboardPage.tsx`, `frontend/src/pages/CheckoutPage.tsx` |
-| **2** | High | Popup sửa phim (và các modal Admin) bị Footer & Navbar đè lên khi cuộn | `frontend/src/components/admin/AdminLayout.tsx`, `AdminModal.tsx` (mới), toàn bộ `frontend/src/pages/admin/*.tsx` |
-| **3** | High | Sửa suất chiếu báo lỗi sai *"Thời gian kết thúc phải sau thời gian bắt đầu"* (do input 12h `SA/CH`) + thiếu kiểm tra thời lượng suất chiếu khớp thời lượng phim | `frontend/src/pages/admin/AdminShowtimesPage.tsx`, `backend/app/routers/admin.py` |
-| **4** | Medium | Các thể loại phim trong phần **Khám phá phim** bị che/cắt mất ở cạnh phải | `frontend/src/components/discovery/MovieDiscovery.tsx` |
-| **5** | High | Không tải được danh sách đơn hàng tại `/admin/orders` (N+1 query bottleneck & thiếu UI xử lý lỗi) | `backend/app/routers/admin.py`, `backend/app/routers/orders.py`, `frontend/src/pages/admin/AdminOrdersPage.tsx` |
+> **Mục tiêu:** Tài liệu hướng dẫn chi tiết cho agent thực thi để sửa dứt điểm **toàn bộ các lỗi được phát hiện** trong đợt kiểm thử PA5 (gồm 6 lỗi trực tiếp từ 5 UC vừa kiểm thử tại [PA5_Test_Report_5_UCs.md](PA5_Test_Report_5_UCs.md) và các lỗi còn tồn đọng đã ghi nhận trên SharePoint `test-cases.xlsx`).
+>
+> **Quy tắc thực thi:**
+> - Không phá vỡ API contract hoặc các unit/integration tests hiện có.
+> - Sau khi sửa xong, **bắt buộc** viết regression tests và chạy toàn bộ bộ kiểm thử ở cuối tài liệu (`pytest`, `npm run build`, `npm test -- --run`).
+> - Trên Windows sandbox, nếu `pytest` bị treo do `anyio`/`TestClient` socketpair, chạy `pytest` ngoài sandbox (`BypassSandbox: true`).
 
 ---
 
-## Task 1 — Admin Dashboard không cập nhật số lượng vé đã bán & tỷ lệ lấp đầy
+## Tổng quan 8 Tasks
 
-### 1.1 File liên quan
-- `backend/app/routers/admin.py` (hàm `dashboard()`, dòng `931–1099`)
-- `frontend/src/pages/admin/AdminDashboardPage.tsx` (dòng `55–71`)
-- `frontend/src/pages/CheckoutPage.tsx` (hook xử lý sau khi thanh toán thành công)
+| # | Mức độ | Mã lỗi | Tóm tắt lỗi | File chính bị ảnh hưởng |
+| :---: | :---: | :--- | :--- | :--- |
+| **1** | **Critical** | `BUG-UC11.1-01`, `BUG-UC11.3-01`, `BUG-UC11.4-01`, `BUG-UC02.1-01` | Render trực tiếp mảng object HTTP 422 từ FastAPI (`err?.response?.data?.detail`) gây **crash trắng trang React** hoặc `TypeError: detail.toLowerCase is not a function`; thiếu validate client-side cho số thập phân/số âm/token ngắn | `frontend/src/utils/errors.ts` *(mới)*, `ResetPasswordPage.tsx`, `ProfilePage.tsx`, `AdminMoviesPage.tsx`, `AdminShowtimesPage.tsx`, `AdminFoodPage.tsx`, `AdminCinemasPage.tsx`, `AdminOrdersPage.tsx`, `AdminUsersPage.tsx` |
+| **2** | **High** | `BUG-UC11.2-01` | Toàn bộ lỗi validation & HTTP 409 khi tạo/sửa rạp và phòng chiếu bị **ẩn sau backdrop mờ của modal** | `frontend/src/pages/admin/AdminCinemasPage.tsx` |
+| **3** | **High** | `BUG-UC11.3-02` | Hủy suất chiếu đã có vé bán (`2 / 55`) thất bại im lặng (HTTP 409), không hiện thông báo lỗi và modal bị kẹt mở | `frontend/src/pages/admin/AdminShowtimesPage.tsx` |
+| **4** | **Medium** | `BUG-UC10-01` | `/staff/check-in` thiếu bộ chọn suất chiếu đang hoạt động (`showtime_id`) để chặn vé sai suất trước khi check-in (UC-10 AF 14.2.2.3) | `frontend/src/api/staff.ts`, `frontend/src/pages/StaffCheckInPage.tsx` |
+| **5** | **Medium** | `BUG-UC11.4-02` | `openEditVoucher` gán `setVEndsLocal('')` làm **mất hạn sử dụng (`ends_at`)** hiện có của voucher khi sửa | `frontend/src/pages/admin/AdminFoodPage.tsx` |
+| **6** | **Medium** | `BUG-UC12-01` | Khi lọc khoảng ngày không hợp lệ (`date_from > date_to`), Dashboard hiển thị nhầm hộp lỗi API `"Không thể tải dữ liệu Dashboard."` | `frontend/src/pages/admin/AdminDashboardPage.tsx` |
+| **7** | **Medium** | `BUG-UC04-01`, `BUG-UC04-02` | `/cinemas` không xử lý `isError` (hiển thị nhầm `"0 cụm rạp"` khi API sập); lỗi UI nhỏ tên phòng `Hall 1/2` và badge `"Đang mở cửa"` xuống dòng | `frontend/src/pages/CinemasPage.tsx` |
+| **8** | **Low** | *(Ghi chú UC-11.1 / UC-12)* | Đăng nhập Admin không có `?redirect=` chuyển về `/` thay vì `/admin` | `frontend/src/pages/LoginPage.tsx` |
 
-### 1.2 Nguyên nhân gốc rễ (3 nguyên nhân)
-1. **Sắp xếp & cắt danh sách sai ở `occ_rows` (`backend/app/routers/admin.py:1069–1070`):**
-   - Hiện đang dùng `.order_by(Showtime.start_at.desc()).limit(15)`.
-   - Vì `seed_demo` tạo rất nhiều suất chiếu ở 7+ ngày tới, 15 dòng đầu tiên luôn là các suất chiếu trống ở tương lai (`0 / N`), đẩy toàn bộ các suất chiếu hôm nay/ngày mai vừa có khách đặt vé ra khỏi bảng `showtime_occupancy`.
-2. **Bỏ sót vé `expired` trong thống kê (`backend/app/routers/admin.py:993, 1031, 1049`):**
-   - `Ticket.status.in_(("issued", "checked_in"))` loại mất các vé đã thanh toán nhưng suất chiếu đã kết thúc (vì `GET /tickets` tự động đổi vé quá giờ thành `expired`). Do đó số vé đã bán & tỷ lệ lấp đầy lịch sử bị sụt giảm.
-3. **Sai định dạng query param ngày & cache React Query (`AdminDashboardPage.tsx:64–65`):**
-   - Frontend gửi chuỗi ISO datetime đầy đủ (`new Date(\`${dateFrom}T00:00:00+07:00\`).toISOString()`) lên FastAPI vốn khai báo `date_from: date | None` và `date_to: date | None` → gây lỗi **HTTP 422** mỗi khi lọc theo ngày.
-   - `useQuery(['admin-dashboard', ...])` không có `staleTime: 0` / `refetchOnMount: 'always'`, và `CheckoutPage.tsx` không `invalidateQueries` các cache Admin (`['admin-dashboard']`, `['admin-orders']`, `['admin-showtimes']`) sau khi thanh toán thành công.
+*(Ngoài ra có thể cân nhắc xử lý thêm nếu còn thời gian: `BUG-UC03-01` trong `frontend/src/api/catalog.ts` và warning nhỏ React `fetchPriority` trong Hero slide.)*
 
-### 1.3 Hướng dẫn sửa chi tiết
-- **Backend (`backend/app/routers/admin.py`):**
-  1. Ở `tickets_sold` (L993), `movie_ticket_counts` (L1031), và `showtime_sold_sq` (L1049): đổi điều kiện thành `Ticket.status.in_(("issued", "checked_in", "expired"))` (tức tính mọi vé đã bán & không bị hủy/hoàn; kiểm tra chắc chắn loại trừ `"cancelled"` / `"refunded"`).
-  2. Ở `occ_rows` (L1069–1070): sắp xếp ưu tiên các suất **có vé đã bán lên trước**, sau đó theo thời gian bắt đầu tăng dần:
-     ```python
-     .order_by(func.coalesce(showtime_sold_sq.c.sold, 0).desc(), Showtime.start_at.asc())
-     .limit(50)
-     ```
-     *(Có thể bổ sung thêm query param tùy chọn `only_booked: bool = False` nếu muốn lọc chỉ suất có vé).*
-- **Frontend (`frontend/src/pages/admin/AdminDashboardPage.tsx`):**
-  1. Gửi đúng định dạng `YYYY-MM-DD`:
+---
+
+## Task 1 — Chuẩn hóa xử lý lỗi API 422 & bổ sung validation phía Frontend *(Critical)*
+
+**Mã lỗi liên quan:** `BUG-UC11.1-01`, `BUG-UC11.3-01`, `BUG-UC11.4-01`, `BUG-UC02.1-01` *(+ phòng ngừa tương tự ở `ProfilePage`, `AdminCinemasPage`, `AdminOrdersPage`, `AdminUsersPage`)*
+
+### 1.1 Nguyên nhân gốc rễ
+- `frontend/src/api/client.ts:68-84` **đã chuẩn hóa** lỗi FastAPI (kể cả mảng 422 Pydantic `[{type, loc, msg, input, ctx}]`) thành chuỗi `wrappedError.message`, nhưng **giữ nguyên** `wrappedError.response = error.response`.
+- Tuy nhiên, nhiều trang lại ưu tiên đọc `err?.response?.data?.detail` trước `err?.message`:
+  - `AdminMoviesPage.tsx:112`, `AdminShowtimesPage.tsx:216`, `AdminFoodPage.tsx:84, 118` truyền thẳng mảng object vào React state `formError` rồi render `<span>{formError}</span>` → **crash trắng toàn bộ trang React** (`Objects are not valid as a React child`).
+  - `ResetPasswordPage.tsx:71-72` gọi `detail.toLowerCase()` lên mảng → ném `TypeError: detail.toLowerCase is not a function`, không hiển thị thông báo lỗi trên UI.
+- Ngoài ra, một số form thiếu kiểm tra client-side cơ bản (`Number.isInteger`, `>= 0`, `<= 100`, độ dài token) nên để lọt input không hợp lệ lên backend.
+
+### 1.2 Hướng dẫn sửa chi tiết
+1. **Tạo helper dùng chung `frontend/src/utils/errors.ts`:**
+   ```ts
+   export function extractApiErrorMessage(err: unknown, fallback: string): string {
+     const e = err as {
+       message?: unknown;
+       response?: { data?: { detail?: unknown } };
+     } | null;
+
+     const detail = e?.response?.data?.detail;
+     if (typeof detail === 'string' && detail.trim()) {
+       return detail;
+     }
+     if (Array.isArray(detail)) {
+       const messages = detail
+         .map((item) => {
+           if (typeof item === 'string') return item;
+           if (item && typeof item === 'object' && 'msg' in item) {
+             const loc = Array.isArray((item as { loc?: unknown }).loc)
+               ? (item as { loc: unknown[] }).loc.filter((p) => p !== 'body').join('.')
+               : '';
+             const msg = String((item as { msg: unknown }).msg);
+             return loc ? `${loc}: ${msg}` : msg;
+           }
+           return '';
+         })
+         .filter(Boolean);
+       if (messages.length > 0) return messages.join(', ');
+     }
+     if (typeof e?.message === 'string' && e.message.trim()) {
+       return e.message;
+     }
+     return fallback;
+   }
+   ```
+
+2. **Thay toàn bộ pattern `err?.response?.data?.detail || ...` bằng `extractApiErrorMessage(err, '...')` tại:**
+   - `frontend/src/pages/ResetPasswordPage.tsx` (dòng `71-76`):
      ```ts
-     date_from: dateFrom || undefined,
-     date_to: dateTo || undefined,
+     const detail = extractApiErrorMessage(err, '');
+     if (!detail || detail.toLowerCase().includes('invalid or expired reset token')) {
+       setServerError('Mã đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.');
+     } else {
+       setServerError(detail);
+     }
      ```
-  2. Thêm `staleTime: 0` và `refetchOnMount: 'always'` vào `useQuery(['admin-dashboard', ...])`.
-- **Frontend (`frontend/src/pages/CheckoutPage.tsx`):**
-  1. Dùng `useQueryClient()` và sau khi `payOrder(...)` thành công (`status === 'succeeded'`), gọi:
-     ```ts
-     queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] });
-     queryClient.invalidateQueries({ queryKey: ['admin-orders'] });
-     queryClient.invalidateQueries({ queryKey: ['admin-showtimes'] });
-     queryClient.invalidateQueries({ queryKey: ['my-orders'] });
-     ```
+   - `frontend/src/pages/ProfilePage.tsx` (dòng `222-226` và `246`).
+   - `frontend/src/pages/admin/AdminMoviesPage.tsx` (dòng `112`).
+   - `frontend/src/pages/admin/AdminCinemasPage.tsx` (dòng `196`, `241`, `252`, `276`, `303`, `321`).
+   - `frontend/src/pages/admin/AdminShowtimesPage.tsx` (dòng `216`).
+   - `frontend/src/pages/admin/AdminFoodPage.tsx` (dòng `84`, `118`).
+   - `frontend/src/pages/admin/AdminOrdersPage.tsx` (dòng `49` và `120`).
+   - `frontend/src/pages/admin/AdminUsersPage.tsx` (dòng `55`).
 
-### 1.4 Tiêu chí nghiệm thu & Test
-- Đặt & thanh toán 1 đơn mới (dù DB có >15 suất chiếu trống ở tương lai) → mở `/admin` phải thấy ngay:
-  - `tickets_sold`, `occupancy_rate`, `top_movies` tăng lên tương ứng.
-  - Suất chiếu vừa đặt xuất hiện ngay ở đầu bảng `showtime_occupancy` với đúng `sold / capacity` và thanh `%`.
-- Lọc `date_from` / `date_to` trên Dashboard trả HTTP `200`, không báo 422.
-- Viết thêm test trong `backend/tests/test_api.py` kiểm chứng cả 2 case trên.
+3. **Bổ sung validation client-side còn thiếu:**
+   - `frontend/src/pages/admin/AdminMoviesPage.tsx` (dòng `80-84`):
+     - Thêm `!Number.isInteger(duration)` vào điều kiện kiểm tra thời lượng (từ chối `120.5` với thông báo `"Thời lượng phải là số nguyên từ 1 đến 600 phút."`).
+   - `frontend/src/pages/admin/AdminShowtimesPage.tsx` (dòng `195-202`):
+     - Parse `const price = Number(basePrice);` và chặn nếu `!Number.isFinite(price) || price < 0` (`"Giá vé cơ bản phải lớn hơn hoặc bằng 0."`).
+   - `frontend/src/pages/admin/AdminFoodPage.tsx` (dòng `64-111`):
+     - Món bắp nước: chặn `price < 0`, `stock < 0`, hoặc `!Number.isInteger(stock)`.
+     - Voucher: chặn `value <= 0`, chặn `vType === 'percent' && value > 100`, chặn `min_order < 0`, `max_discount < 0`, và chặn `usage_limit < 0`.
+   - `frontend/src/pages/ResetPasswordPage.tsx` (dòng `38-40`):
+     - Với `token.trim().length < 32`, vẫn cho phép hiển thị rõ `"Mã đặt lại mật khẩu không hợp lệ hoặc đã hết hạn."` (không ném `TypeError`).
+   - `frontend/src/pages/ProfilePage.tsx` (dòng `136-155`):
+     - Kiểm tra `phone.trim().length <= 32` và `currentPassword.length >= 8` khi đổi mật khẩu.
+
+### 1.3 Tiêu chí nghiệm thu
+- Nhập `120.5` ở `/admin/movies` → báo lỗi rõ ràng, **không crash trắng trang**.
+- Nhập `-50000` ở `/admin/showtimes` → báo lỗi rõ ràng, **không crash trắng trang**.
+- Nhập tên trống/giá âm ở `/admin/food` hoặc voucher phần trăm `> 100%` → báo lỗi rõ ràng, **không crash trắng trang**.
+- Nhập `INVALID_TOKEN_123` ở `/reset-password` → hiện thông báo `"Mã đặt lại mật khẩu không hợp lệ hoặc đã hết hạn."`, console sạch không có `TypeError`.
 
 ---
 
-## Task 2 — Popup sửa phim (và các modal Admin) bị Footer & Navbar đè lên khi cuộn
+## Task 2 — Hiển thị lỗi ngay bên trong modal trên `/admin/cinemas` *(High)*
+
+**Mã lỗi liên quan:** `BUG-UC11.2-01`
 
 ### 2.1 File liên quan
-- `frontend/src/components/admin/AdminLayout.tsx` (dòng `49`, `51`, `117`)
-- Tạo mới: `frontend/src/components/admin/AdminModal.tsx`
-- Toàn bộ trang Admin có modal:
-  - `frontend/src/pages/admin/AdminMoviesPage.tsx` (L283–285 và confirm modal)
-  - `frontend/src/pages/admin/AdminCinemasPage.tsx`
-  - `frontend/src/pages/admin/AdminShowtimesPage.tsx`
-  - `frontend/src/pages/admin/AdminFoodPage.tsx`
-  - `frontend/src/pages/admin/AdminOrdersPage.tsx`
-  - `frontend/src/pages/admin/AdminUsersPage.tsx`
+- `frontend/src/pages/admin/AdminCinemasPage.tsx` (state dòng `133`, mutations dòng `177-242`, modal Cinema dòng `917-976`, modal Hall dòng `978-1048`).
 
 ### 2.2 Nguyên nhân gốc rễ
-- Trong `AdminLayout.tsx`:
-  - Khối nội dung chính nằm trong `<div className="relative z-10 flex-1 ...">` — tạo một **CSS stacking context** cô lập ở mức `z-10`.
-  - Ngay sau nó là `<div className="relative z-10"><Footer /></div>` nằm sau theo thứ tự DOM → `Footer` (và `Navbar` sticky) luôn vẽ **đè lên trên** mọi modal `fixed z-50` được render bên trong `{children}`.
-- Ngoài ra, modal sửa phim trong `AdminMoviesPage.tsx` quá cao so với viewport laptop, thiếu `max-h-[90vh] flex flex-col` nên header/nút *"Lưu thay đổi"* dễ trôi khỏi khung nhìn.
+- `AdminCinemasPage.tsx` dùng chung một state `actionError` và chỉ render banner ở đầu trang chính (dòng `354`). Khi `cinemaModal` hoặc `hallModal` mở qua portal `AdminModal` (`z-[100]`), mọi lỗi validation/HTTP 409 đều nằm **sau lớp backdrop mờ** nên người dùng không thấy.
 
 ### 2.3 Hướng dẫn sửa chi tiết
-1. **Tạo component dùng chung `frontend/src/components/admin/AdminModal.tsx`:**
-   - Render qua `createPortal(..., document.body)` với backdrop `fixed inset-0 z-[100] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4`.
-   - Khóa cuộn nền (`document.body.style.overflow = 'hidden'`) khi mở và khôi phục trong cleanup của `useEffect`.
-   - Hỗ trợ đóng bằng phím `Escape` và click backdrop.
-   - Cấu trúc flex khóa chiều cao:
-     - Card ngoài: `w-full max-w-2xl max-h-[90vh] flex flex-col rounded-2xl border border-cinema-border bg-cinema-surface shadow-2xl overflow-hidden`
-     - **Header** (`shrink-0`): tiêu đề + nút `X`
-     - **Body** (`flex-1 overflow-y-auto p-6`): nội dung form cuộn độc lập bên trong modal
-     - **Footer** (`shrink-0 border-t border-cinema-border px-6 py-4`): nút *"Hủy"* / *"Lưu thay đổi"* luôn ghim rõ ràng
-2. **Refactor toàn bộ modal** ở 6 trang Admin (`AdminMoviesPage`, `AdminCinemasPage`, `AdminShowtimesPage`, `AdminFoodPage`, `AdminOrdersPage`, `AdminUsersPage`) sang dùng `AdminModal`.
-3. **Sửa `AdminLayout.tsx`:**
-   - Hạ Footer wrapper từ `relative z-10` xuống `relative z-0` (hoặc giữ tách biệt) để không bao giờ che nội dung `main`.
-   - *Lưu ý thêm (từ ảnh chụp màn hình 4):* ở màn hình nhỏ/trung bình, đảm bảo sidebar `<nav className="flex lg:flex-col ...">` không tạo thanh cuộn ngang dày xấu mắt (`no-scrollbar` hoặc thu gọn responsive sạch sẽ).
+1. Thêm 2 state lỗi riêng cho modal:
+   ```ts
+   const [cinemaError, setCinemaError] = useState<string | null>(null);
+   const [hallError, setHallError] = useState<string | null>(null);
+   ```
+2. Reset lỗi tương ứng (`setCinemaError(null)` / `setHallError(null)`) mỗi khi mở hoặc đóng `cinemaModal` / `hallModal`, và khi mutation `onSuccess`.
+3. Trong `cinemaMutation.onError`: gọi `setCinemaError(extractApiErrorMessage(err, 'Không thể lưu cụm rạp.'))`.
+4. Trong `hallMutation.onError`: gọi `setHallError(extractApiErrorMessage(err, 'Không thể lưu phòng chiếu.'))`.
+5. Render alert đỏ `<AlertCircle>` ngay đầu nội dung bên trong `<AdminModal isOpen={cinemaModal} ...>` (trước dòng `943`) và `<AdminModal isOpen={hallModal} ...>` (trước dòng `1004`):
+   ```tsx
+   {cinemaError && (
+     <div className="flex items-center gap-2 rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-200">
+       <AlertCircle className="h-4 w-4 text-red-400 shrink-0" />
+       <span>{cinemaError}</span>
+     </div>
+   )}
+   ```
+   *(Tương tự với `hallError` bên trong Hall modal.)*
 
 ### 2.4 Tiêu chí nghiệm thu
-- Mở popup **Cập nhật phim** trên `/admin/movies` ở cả viewport `1366×768` và `1440×900`:
-  - Modal nằm hoàn toàn **trên** cả `Navbar` lẫn `Footer`, không bị đường đỏ/footer cắt ngang.
-  - Nút *"Hủy"* và *"Lưu thay đổi"* luôn hiển thị cố định ở đáy modal khi cuộn nội dung form (đặc biệt trường *Mô tả phim* dài).
-  - Nhấn `Esc` đóng được modal và khôi phục cuộn trang bình thường.
+- Để trống tên/địa chỉ trong `"Thêm cụm rạp"`, tạo trùng tên phòng (409), ngừng rạp đang có suất chiếu (409), và thu hẹp phòng đang có vé (10 → 4 cột, 409) đều hiển thị thông báo lỗi đỏ **ngay bên trong modal đang mở**.
 
 ---
 
-## Task 3 — Lỗi chỉnh sửa suất chiếu (nhầm `SA/CH` 12h) & Kiểm tra thời lượng suất chiếu khớp thời lượng phim
+## Task 3 — Hiển thị lỗi khi hủy suất chiếu đã bán vé trên `/admin/showtimes` *(High)*
+
+**Mã lỗi liên quan:** `BUG-UC11.3-02`
 
 ### 3.1 File liên quan
-- `frontend/src/pages/admin/AdminShowtimesPage.tsx` (dòng `17–24`, `81–88`, `117–148`, `360–400`)
-- `backend/app/routers/admin.py` (`update_showtime` dòng `568–632`, `create_showtime` dòng `635–683`)
+- `frontend/src/pages/admin/AdminShowtimesPage.tsx` (`cancelMutation` dòng `219-225`, modal `"Xác nhận hủy suất chiếu"` dòng `591-625`).
 
-### 3.2 Nguyên nhân gốc rễ (Quan sát trực tiếp từ ảnh lỗi)
-1. **Input `<input type="datetime-local">` trên trình duyệt locale `vi-VN` hiển thị dạng 12 giờ (`SA`/`CH`):**
-   - Trong ảnh chụp lỗi: *Giờ bắt đầu* = `29/12/2026 10:00 SA` (`10:00`), *Giờ kết thúc* = `29/12/2026 12:25 SA` (**tức `00:25` rạng sáng**, không phải `12:25` trưa!). Do đó `end_at <= start_at` là đúng thực tế nhưng cực kỳ dễ gây nhầm cho người dùng.
-   - Hàm `toLocalDateTimeInput` dùng múi giờ trình duyệt thay vì khóa rõ theo múi giờ rạp `Asia/Ho_Chi_Minh` (`+07:00`).
-2. **Thiếu kiểm tra thời lượng suất chiếu so với thời lượng phim:**
-   - Cả Frontend lẫn Backend hiện chỉ kiểm tra `end_at > start_at`, **chưa** kiểm tra `(end_at - start_at) >= movie.duration_minutes`.
+### 3.2 Nguyên nhân gốc rễ
+- `cancelMutation` thiếu handler `onError`, và modal `"Xác nhận hủy suất chiếu"` không có vùng hiển thị lỗi. Khi backend trả HTTP 409 `"Cannot cancel a showtime with issued tickets"`, UI im lặng hoàn toàn và modal bị kẹt mở.
 
 ### 3.3 Hướng dẫn sửa chi tiết
-- **Frontend (`frontend/src/pages/admin/AdminShowtimesPage.tsx`):**
-  1. **Thay `<input type="datetime-local">` bằng input 24 giờ rõ ràng** (tránh hoàn toàn `SA/CH`):
-     - Tách thành `<input type="date">` + cặp select 24h `HH` (`00`–`23`) và `mm` (`00`–`59`, step 1 hoặc 5 phút), HOẶC component helper nhỏ `DateTime24Input`.
-     - Chuẩn hóa parse/format tường minh theo `Asia/Ho_Chi_Minh` (`+07:00`):
-       - Hiển thị preview rõ ràng ngay dưới 2 ô giờ: vd. `29/12/2026 10:00 → 29/12/2026 12:40 (Tổng: 160 phút · Thời lượng phim: 145 phút + 15 phút dọn phòng)`.
-       - Khi gửi lên API, tạo chuỗi ISO có timezone rõ ràng: `new Date(\`${dateStr}T${hh}:${mm}:00+07:00\`).toISOString()`.
-  2. **Tự tính giờ kết thúc & nút tiện ích:**
-     - Tự động cập nhật `end` = `start + movie.duration_minutes + 15 phút` khi đổi phim hoặc đổi giờ bắt đầu.
-     - Thêm nút nhỏ *"Tự tính (+15p dọn phòng)"* cạnh nhãn Giờ kết thúc.
-  3. **Validate phía Frontend trước khi submit:**
-     - `endMs <= startMs` → *"Thời gian kết thúc phải sau thời gian bắt đầu."*
-     - `durationMin < selectedMovie.duration_minutes` → *"Thời lượng suất chiếu (X phút) phải lớn hơn hoặc bằng thời lượng phim (Y phút)."*
-- **Backend (`backend/app/routers/admin.py`):**
-  1. Trong **cả `create_showtime` và `update_showtime`**, sau khi kiểm tra `end_at > start_at`, kiểm tra bắt buộc:
-     ```python
-     min_minutes = movie.duration_minutes
-     actual_minutes = (end_at - start_at).total_seconds() / 60
-     if actual_minutes < min_minutes:
-         raise HTTPException(
-             status_code=422,
-             detail=f"Showtime duration ({int(actual_minutes)} min) must be at least the movie duration ({min_minutes} min)",
-         )
-     ```
-     *(Lưu ý trong `update_showtime`: cần lấy `mv = db.get(Movie, new_movie_id)` kể cả khi không đổi `movie_id` để luôn kiểm tra thời lượng khi đổi `start_at`/`end_at`).*
-  2. *(Tùy chọn cải thiện)* Nếu `update_showtime` gặp `has_tickets_or_orders`, hiển thị thông báo rõ ràng trong modal và disable/chú thích các trường không được phép sửa (phim, phòng, giờ) nhưng vẫn cho phép sửa `base_price` / `language`.
+1. Thêm state `const [cancelError, setCancelError] = useState<string | null>(null);`.
+2. Reset `setCancelError(null)` khi mở `setConfirmCancel(st)` và khi đóng modal (`onClose` / nút `"Đóng"`).
+3. Cập nhật `cancelMutation`:
+   ```ts
+   const cancelMutation = useMutation({
+     mutationFn: (id: string) => cancelAdminShowtime(id),
+     onSuccess: () => {
+       queryClient.invalidateQueries({ queryKey: ['admin-showtimes'] });
+       queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] });
+       setCancelError(null);
+       setConfirmCancel(null);
+     },
+     onError: (err: unknown) => {
+       const msg = extractApiErrorMessage(err, 'Không thể hủy suất chiếu này.');
+       if (msg.toLowerCase().includes('issued tickets')) {
+         setCancelError('Không thể hủy suất chiếu đã có vé phát hành.');
+       } else {
+         setCancelError(msg);
+       }
+     },
+   });
+   ```
+4. Render hộp lỗi `<AlertCircle>` ngay bên trong modal `"Xác nhận hủy suất chiếu"` (trước dòng `619`) khi `cancelError` khác `null`.
 
-### 3.4 Tiêu chí nghiệm thu & Test
-- Chỉnh sửa suất chiếu `Spider-Man: Brand New (145p)` lúc `10:00` → `12:40` (hoặc `12:25`) bằng input 24h: **lưu thành công**, không còn nhầm `12:25 SA`.
-- Nhập `10:00` → `11:00` (60p < 145p): bị chặn ở **cả FE lẫn BE (HTTP 422)** với thông báo nêu rõ thời lượng phim.
-- Thêm pytest kiểm thử `create_showtime` & `update_showtime` từ chối thời lượng nhỏ hơn `movie.duration_minutes` trong `backend/tests/test_api.py`.
+### 3.4 Tiêu chí nghiệm thu
+- Bấm `"Hủy suất"` → `"Xác nhận hủy"` trên suất đã bán vé (`2 / 55`) hiển thị rõ `"Không thể hủy suất chiếu đã có vé phát hành."` trong modal và cho phép đóng modal bình thường.
 
 ---
 
-## Task 4 — Các thể loại phim trong phần "Khám phá phim" bị che/cắt mất
+## Task 4 — Bổ sung chọn suất chiếu đang hoạt động trên `/staff/check-in` *(Medium)*
+
+**Mã lỗi liên quan:** `BUG-UC10-01`
 
 ### 4.1 File liên quan
-- `frontend/src/components/discovery/MovieDiscovery.tsx` (dòng `74–167`)
+- `frontend/src/api/staff.ts` (dòng `16-24`).
+- `frontend/src/pages/StaffCheckInPage.tsx`.
+- Backend đã hỗ trợ sẵn `GET /api/v1/staff/showtimes` và field `showtime_id` tùy chọn trong `POST /api/v1/staff/check-in` (`backend/app/routers/tickets.py:97-98, 134`).
 
 ### 4.2 Nguyên nhân gốc rễ
-- Hàng chip thể loại đang dùng `overflow-x-auto no-scrollbar [mask-image:linear-gradient(to_right,#000_92%,transparent)]` mà **không có nút cuộn trái/phải** và không xuống dòng.
-- Trên desktop dùng chuột (không có trackpad cuộn ngang), các thể loại sau `Gia đình` như `Kinh dị`, `Khoa học viễn tưởng`, ... bị làm mờ và cắt cụt sát cạnh ô `Mọi ngôn ngữ` (như ảnh chụp màn hình 1).
+- `StaffCheckInPage.tsx` chưa có dropdown chọn suất chiếu và `checkInTicket` không gửi `showtime_id`, nên vé thuộc suất chiếu khác (vd ngày mai `23/12/2026 10:00`) vẫn được cho vào ngay thay vì bị chặn theo UC-10 AF 14.2.2.3.
 
 ### 4.3 Hướng dẫn sửa chi tiết
-- **Khuyến nghị triển khai (chọn 1 trong 2 phương án sạch, ưu tiên Phương án A):**
-  - **Phương án A (Scroll arrows + dynamic edge mask):**
-    - Gắn `ref` (`genreScrollRef`) vào container cuộn ngang của dãy chip thể loại.
-    - Theo dõi state `canScrollLeft`, `canScrollRight` trên sự kiện `scroll` của container và `resize` của `window` (cũng cập nhật khi `genres` load xong).
-    - Hiển thị nút tròn nhỏ `ChevronLeft` / `ChevronRight` (từ `lucide-react`) ở hai đầu khi `canScrollLeft` / `canScrollRight` là `true`; bấm nút sẽ cuộn mượt `scrollBy({ left: ±260, behavior: 'smooth' })`.
-    - Chỉ áp dụng `mask-image` mờ cạnh trái/phải khi thực sự còn nội dung cuộn ở phía đó; thêm `pr-2` gọn để chip không dính sát nút `Mọi ngôn ngữ`.
-  - **Phương án B (Multi-row `flex-wrap` + nút thu gọn trên desktop):** Cho phép chip xuống hàng gọn gàng trên desktop (`sm:flex-wrap`) và giữ cuộn ngang mượt trên mobile (`< sm`), kèm nút *"Xem thêm / Thu gọn"* nếu có > 10 thể loại.
-- Đảm bảo 2 control bên phải (`Mọi ngôn ngữ`, `Mới cập nhật`) luôn có `shrink-0` và khoảng cách tách biệt rõ ràng với dãy chip.
+1. Trong `frontend/src/api/staff.ts`:
+   - Thêm hàm `listStaffShowtimes()`: gọi `GET /staff/showtimes` trả `ShowtimeOut[]`.
+   - Cập nhật `toCheckInPayload(input: string, showtimeId?: string)` và `checkInTicket(input: string, showtimeId?: string)`: nếu `showtimeId` khác rỗng, đính kèm `showtime_id: showtimeId` vào request body.
+2. Trong `frontend/src/pages/StaffCheckInPage.tsx`:
+   - Gọi `useQuery(['staff-showtimes'], listStaffShowtimes)`.
+   - Thêm state `const [selectedShowtimeId, setSelectedShowtimeId] = useState<string>('');`.
+   - Thêm `<select>` nhãn `"Suất chiếu đang soát"` phía trên khung Quét QR / Nhập mã vé:
+     - Option mặc định `value=""`: `"Tất cả suất chiếu (không lọc theo suất)"` (giữ tương thích ngược cho các test cũ không truyền `showtime_id`).
+     - Các option còn lại từ `staffShowtimes`: `${formatVietnamDateTime(st.start_at)} · ${st.movie_title} — ${st.cinema_name} (${formatHallName(st.hall_name)})`.
+   - Truyền `selectedShowtimeId || undefined` vào `checkInTicket(input, selectedShowtimeId || undefined)`.
 
 ### 4.4 Tiêu chí nghiệm thu
-- Trên desktop `1280px`, `1440px` và mobile `375px`: **100% thể loại phim** đều nhìn thấy/cuộn tới được dễ dàng và bấm chọn được, không bị mờ cắt cụt chữ giữa từ (`Kinh...`).
+- Chọn một suất chiếu cụ thể, sau đó quét/nhập mã vé thuộc **suất chiếu khác** → hiện thẻ đỏ `"Không cho vào"` / `"Vé không dành cho suất chiếu này."` (HTTP 409).
+- Các test hiện có (`StaffCheckInPage.test.tsx`) vẫn pass 100%.
 
 ---
 
-## Task 5 — Không tải được danh sách đơn hàng tại `/admin/orders`
+## Task 5 — Không làm mất hạn sử dụng (`ends_at`) khi sửa voucher *(Medium)*
+
+**Mã lỗi liên quan:** `BUG-UC11.4-02`
 
 ### 5.1 File liên quan
-- `frontend/src/pages/admin/AdminOrdersPage.tsx` (dòng `17–99`)
-- `backend/app/routers/admin.py` (`list_all_orders`, dòng `877–908`)
-- `backend/app/routers/orders.py` (`_build_order_fields`, dòng `43–118`)
+- `frontend/src/pages/admin/AdminFoodPage.tsx` (`openEditVoucher` dòng `159-171` và `voucherMutation` dòng `87-119`).
 
-### 5.2 Nguyên nhân gốc rễ (2 nguyên nhân nghiêm trọng)
-1. **Frontend nuốt lỗi API (`AdminOrdersPage.tsx:17–27, 89–99`):**
-   - `useQuery` không destructure `isError`, `error`, `refetch`. Bất kỳ lỗi nào (`500`, timeout, `403`, mất kết nối) đều rơi vào default `orders = []` và hiển thị giả tạo *"Không có đơn hàng nào khớp bộ lọc."* khiến người dùng tưởng không có đơn hàng.
-2. **N+1 Query cực nặng ở Backend (`admin.py:902–907` → `orders.py:43–77`):**
-   - Frontend yêu cầu `page_size: 100`.
-   - Với **mỗi** đơn hàng, `list_all_orders` gọi `_admin_order_response(db, order)` thực hiện **~7–10 truy vấn SQL tuần tự** (`OrderItem`, `SeatHold`, `Ticket`, `Seat`, `FoodItem`, `Showtime`, `Movie`, `Hall`, `Cinema`, `User`). Với 50–100 đơn trên Supabase Session Pooler → **500–1.000 round-trips tuần tự trong 1 request** gây chậm/timeout hoặc lỗi kết nối!
-   - Ngoài ra `select(Order).join(User, Order.user_id == User.id)` dùng `INNER JOIN` (nên đổi sang `outerjoin` khi không có filter `q` để tránh sót đơn nếu dữ liệu user bất thường).
+### 5.2 Nguyên nhân gốc rễ
+- Trong `openEditVoucher` (dòng `167`), code đang hardcode `setVEndsLocal('')`, khiến khi Admin bấm lưu sửa giá trị/trạng thái voucher, `endsIso` trở thành `null` và **xóa mất ngày hết hạn cũ**.
 
 ### 5.3 Hướng dẫn sửa chi tiết
-- **Backend (`backend/app/routers/admin.py` & `orders.py`):**
-  1. Trong `list_all_orders`: dùng `outerjoin(User, Order.user_id == User.id)` khi không tìm kiếm `q` (giữ điều kiện `or_(...)` khi có `q`).
-  2. Viết hàm **batch-loader** `_batch_admin_order_responses(db: Session, orders: list[Order]) -> list[AdminOrderOut]` chỉ tốn **~6–8 truy vấn `IN (...)` cố định** bất kể có 10 hay 100 đơn:
-     - Thu thập `order_ids`, `showtime_ids`, `user_ids`.
-     - Query 1 lần: `OrderItem.order_id.in_(order_ids)`, `SeatHold.order_id.in_(order_ids)`, `Ticket.order_id.in_(order_ids)` (chỉ cho các đơn không có holds).
-     - Query 1 lần: `Seat.id.in_(all_seat_ids)`, `FoodItem.id.in_(all_food_ids)`.
-     - Query 1 lần: `Showtime.id.in_(showtime_ids)`, `Hall.id.in_(hall_ids)`, `Cinema.id.in_(cinema_ids)`, `Movie.id.in_(movie_ids)`, `User.id.in_(user_ids)`.
-     - Ghép dictionary in-memory để build `list[AdminOrderOut]` (đảm bảo giữ đúng schema `AdminOrderOut`, gồm cả `seat_labels`, `item_name`, `movie_title`, `cinema_name`, `hall_name`, `showtime_start_at`, `user_email`, `user_full_name`).
-- **Frontend (`frontend/src/pages/admin/AdminOrdersPage.tsx`):**
-  1. Destructure `isError`, `error`, `refetch` từ `useQuery` và set `staleTime: 0, refetchOnMount: 'always'`.
-  2. Nếu `isError === true`, hiển thị banner/card lỗi rõ ràng kèm message thực tế (`(error as any)?.response?.data?.detail || (error as any)?.message`) và nút **Thử lại** (`refetch()`).
-  3. Giảm `page_size` mặc định từ `100` xuống `20` (hoặc thêm nút Trang trước / Trang sau đơn giản) để tải nhanh và gọn.
+1. Viết helper `isoToLocalInput(iso?: string | null): string` đổi ISO UTC sang định dạng `YYYY-MM-DDTHH:mm` theo múi giờ Việt Nam (`Asia/Ho_Chi_Minh`). *(Lưu ý: gửi lại bằng `new Date(\`${vEndsLocal}:00+07:00\`).toISOString()` khi lưu để không bị lệch múi giờ).*
+2. Trong `openEditVoucher`: thay `setVEndsLocal('')` bằng `setVEndsLocal(isoToLocalInput(v.ends_at))`.
 
-### 5.4 Tiêu chí nghiệm thu & Test
-- Mở `/admin/orders` tải danh sách đơn hàng nhanh (< 1 giây trên Supabase), hiển thị đầy đủ đơn đã thanh toán & chờ thanh toán (kể cả đơn vừa đặt ở Task 1).
-- Giả lập API `/admin/orders` trả lỗi `500` → UI hiển thị thông báo lỗi + nút *"Thử lại"*, **không** hiển thị nhầm *"Không có đơn hàng nào khớp bộ lọc."*.
-- Kiểm tra `backend/tests/test_api.py` có test xác minh `GET /admin/orders` trả về đúng danh sách enriched (`seat_labels`, `item_name`, `movie_title`, `user_email`).
+### 5.4 Tiêu chí nghiệm thu
+- Sửa một voucher đã có `ends_at` (chỉ đổi `status` hoặc `usage_limit`) → input hạn sử dụng hiển thị đúng ngày giờ cũ, sau khi lưu `ends_at` vẫn được bảo toàn nguyên vẹn.
 
 ---
 
-## Checklist xác minh cuối cùng trước khi bàn giao
+## Task 6 — Không hiển thị nhầm lỗi API khi khoảng ngày lọc Dashboard không hợp lệ *(Medium)*
 
-1. **Backend:**
-   ```powershell
-   cd backend
-   python -m pytest -v
-   ```
-   → Phải pass 100% (bao gồm test mới cho Task 1 Dashboard occupancy/date filter, Task 3 duration validation, Task 5 batch `GET /admin/orders`).
-2. **Frontend Build & Tests:**
-   ```powershell
-   cd frontend
-   npm run build
-   npm test -- --run
-   ```
-   → `tsc --noEmit` + `vite build` exit code `0`; toàn bộ Vitest test suites pass 100%.
-3. **Kiểm tra thủ công trên trình duyệt (5 điểm):**
-   - [ ] Đặt 1 vé mới → `/admin` cập nhật ngay `tickets_sold`, `occupancy_rate`, `showtime_occupancy`; lọc ngày không lỗi 422.
-   - [ ] Mở modal Sửa phim trên `/admin/movies` → cuộn thoải mái, không bị Footer/Navbar đè, nút Lưu/Hủy luôn thấy rõ.
-   - [ ] Sửa suất chiếu trên `/admin/showtimes` → nhập giờ 24h rõ ràng (không `SA/CH`), chặn khi `end_at - start_at < movie.duration_minutes`.
-   - [ ] Vào `/` mục **Khám phá phim** → xem và chọn được đầy đủ mọi thể loại phim, không bị cắt chữ.
-   - [ ] Vào `/admin/orders` → tải nhanh danh sách đơn hàng thực tế và hiển thị error state đúng khi lỗi API.
+**Mã lỗi liên quan:** `BUG-UC12-01`
+
+### 6.1 File liên quan
+- `frontend/src/pages/admin/AdminDashboardPage.tsx` (dòng `55-72` và `184-200`).
+
+### 6.2 Nguyên nhân gốc rễ
+- Khi `dateFrom > dateTo`, `dateRangeError` có giá trị làm `enabled: !dateRangeError` tắt query. `dashboard` lúc đó là `undefined`, khiến điều kiện `isError || !dashboard` ở dòng `189` luôn đúng và render nhầm hộp lỗi API `"Không thể tải dữ liệu Dashboard."`.
+
+### 6.3 Hướng dẫn sửa chi tiết
+1. Import `keepPreviousData` từ `@tanstack/react-query` và thêm `placeholderData: keepPreviousData` vào `useQuery(['admin-dashboard', ...])` (hoặc giữ kết quả trước đó khi `dateRangeError` bật).
+2. Cập nhật nhánh render ở dòng `184-200`:
+   - Nếu `dateRangeError && !dashboard`: render thông báo hướng dẫn người dùng chỉnh lại khoảng ngày (không báo lỗi API / không hiện nút `"Thử lại"`).
+   - Nếu `dateRangeError && dashboard`: vẫn giữ hiển thị dữ liệu lần hợp lệ gần nhất bên dưới banner cảnh báo `dateRangeError` (đúng theo đặc tả UC-12 AF 20.2.2.2).
+
+### 6.4 Tiêu chí nghiệm thu
+- Chọn `date_from > date_to` → chỉ hiện banner lỗi khoảng ngày màu đỏ ở khu vực bộ lọc, **không** hiện `"Không thể tải dữ liệu Dashboard."`.
+
+---
+
+## Task 7 — Xử lý trạng thái lỗi API & tinh chỉnh UI trang `/cinemas` *(Medium)*
+
+**Mã lỗi liên quan:** `BUG-UC04-01`, `BUG-UC04-02`
+
+### 7.1 File liên quan
+- `frontend/src/pages/CinemasPage.tsx` (dòng `21-32`, `198-211`, `232`, `279`).
+
+### 7.2 Nguyên nhân gốc rễ
+- Hai `useQuery` (`public-cinemas`, `public-showtimes`) bỏ qua `isError` và `refetch`, nên khi mất kết nối backend trang hiển thị nhầm `"Đang hoạt động: 0 cụm rạp"` và `"Không có suất chiếu phù hợp"`.
+- Nhãn phòng dùng trực tiếp `slot.hall_name` (`Hall 1`) thay vì `formatHallName`, và badge `"Đang mở cửa"` thiếu `whitespace-nowrap shrink-0`.
+
+### 7.3 Hướng dẫn sửa chi tiết
+1. Destructure `isError: isCinemasError`, `refetch: refetchCinemas` và `isError: isShowtimesError`, `refetch: refetchShowtimes`.
+2. Khi `isCinemasError || isShowtimesError`, render `<ErrorState onRetry={() => { refetchCinemas(); refetchShowtimes(); }} message="Không thể tải danh sách rạp và lịch chiếu. Vui lòng thử lại." />`.
+3. Ở dòng `232`, thêm `whitespace-nowrap shrink-0` cho badge `"Đang mở cửa"`.
+4. Ở dòng `279`, dùng `{formatHallName(slot.hall_name)}` (import `formatHallName` từ `../utils/formatters`).
+
+### 7.4 Tiêu chí nghiệm thu
+- Tắt backend và mở `/cinemas` → hiện thông báo lỗi kết nối kèm nút `"Thử lại"`, **không** báo `"0 cụm rạp"`.
+- Badge `"Đang mở cửa"` hiển thị gọn trên 1 dòng; tên phòng hiển thị chuẩn `"Phòng 1"`, `"Phòng 2"`.
+
+---
+
+## Task 8 — Chuyển hướng mặc định về `/admin` sau khi Admin đăng nhập *(Low)*
+
+### 8.1 File liên quan
+- `frontend/src/pages/LoginPage.tsx` (dòng `38-55`, `94`).
+
+### 8.2 Nguyên nhân gốc rễ
+- Dòng `46-48` fallback về `'/'` khi không có `rawRedirect`, khiến biểu thức `explicitRedirect || getDefaultRouteForRole(response.user.role)` ở dòng `94` luôn nhận `'/'` (truthy) và bỏ qua `getDefaultRouteForRole('admin')` (`'/admin'`).
+
+### 8.3 Hướng dẫn sửa chi tiết
+- Đổi `explicitRedirect` thành `null` khi không có `rawRedirect` hợp lệ:
+  ```ts
+  const explicitRedirect =
+    rawRedirect &&
+    rawRedirect.startsWith('/') &&
+    !rawRedirect.startsWith('//') &&
+    !rawRedirect.startsWith('/login') &&
+    !rawRedirect.startsWith('/register')
+      ? rawRedirect
+      : null;
+  ```
+- Cập nhật `useEffect` (dòng `53`) và `handleSubmit` (dòng `94`) dùng `explicitRedirect || getDefaultRouteForRole(...)`.
+
+### 8.4 Tiêu chí nghiệm thu
+- Đăng nhập `admin@cinego.vn` (không có `?redirect=`) → chuyển thẳng `/admin`.
+- Đăng nhập `staff@cinego.vn` → chuyển thẳng `/staff/check-in`.
+- Đăng nhập `customer1@cinego.vn` → chuyển thẳng `/`.
+
+---
+
+## Kế hoạch kiểm thử & Xác minh sau khi sửa
+
+### 1. Regression Tests nên bổ sung
+- `frontend/src/utils/errors.test.ts`: test `extractApiErrorMessage` với string detail, Pydantic 422 array detail, Error.message, và fallback.
+- `frontend/src/pages/ResetPasswordPage.test.tsx`: nhập token `< 32` ký tự giả lập HTTP 422 array → hiển thị lỗi rõ ràng, không throw `TypeError`.
+- `frontend/src/pages/StaffCheckInPage.test.tsx`: test chọn `showtime_id` và gửi kèm payload `POST /staff/check-in`.
+- `frontend/src/pages/AdminDashboardPage.test.tsx`: test khi `dateFrom > dateTo` không hiện `"Không thể tải dữ liệu Dashboard."`.
+- Cập nhật `frontend/src/pages/admin/AdminCinemasPage` / `AdminShowtimesPage` tests (nếu tạo thêm) cho modal error & `cancelMutation.onError`.
+
+### 2. Lệnh bắt buộc chạy để nghiệm thu
+```powershell
+# 1. Backend tests (chạy với BypassSandbox: true trên Windows nếu cần)
+Set-Location backend; python -m pytest -v
+
+# 2. Frontend type-check & production build
+Set-Location frontend; npm run build
+
+# 3. Frontend unit/integration tests
+Set-Location frontend; npm test -- --run
+```
+
+### 3. Re-test thủ công PA5 sau khi hoàn tất
+- Chạy lại các ca từng Fail trên SharePoint `test-cases.xlsx`:
+  - `UC02.1-UI03`, `UC10-UI04`, `UC11.1-UI03`, `UC11.2-UI03`, `UC11.2-UI04`, `UC11.3-UI02`, `UC11.3-UI04`, `UC04-UI04`, `UC11.4-UI02`, `UC11.4-UI03`, `UC11.4-UI04`, `UC12-UI03`.
+- Cập nhật trạng thái sang `Pass` và ghi rõ bản vá trong cột `Remark`.
